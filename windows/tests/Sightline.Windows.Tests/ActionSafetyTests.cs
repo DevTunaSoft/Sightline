@@ -74,6 +74,8 @@ public sealed class ActionSafetyTests
             return false;
         }
         public bool TryCompleteVerified() => false;
+        public bool TryCompleteWithOutcome(MutationJournalCompletionOutcome outcome) => false;
+        public PendingMutationRead TryReadPending() => new(PendingMutationReadStatus.Unreadable);
         public void PreserveUnknown() { }
     }
 
