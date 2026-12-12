@@ -6,7 +6,9 @@ export const MAX_CONTEXT_ITEMS = 5;
 
 export function assertModelName(value) {
   if (typeof value !== 'string' || !/^[\w./:-]{1,110}$/.test(value)) throw new Error('Select a valid installed local model.');
-  if (/(?:[-:]cloud|\.cloud)(?:$|[/:])/i.test(value)) throw new Error('Cloud models are disabled in this local-only build.');
+  // Canonical cloud-tag pattern shared with tools/ollama-acceptance.mjs and
+  // extension/local-ai-self-test.js — keep these three in parity.
+  if (/(?:-cloud|:cloud|\.cloud)(?:$|[-:._])/i.test(value)) throw new Error('Cloud models are disabled in this local-only build.');
   return value;
 }
 

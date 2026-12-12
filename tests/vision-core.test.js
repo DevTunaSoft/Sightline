@@ -13,6 +13,19 @@ test('model names reject path traversal and command-like strings', () => {
   }
   assert.equal(assertModelName('qwen3-vl:4b-instruct'), 'qwen3-vl:4b-instruct');
 });
+test('cloud-tag rejection matches the canonical acceptance/self-test regex', () => {
+  // Canonical pattern (tools/ollama-acceptance.mjs, extension/local-ai-self-test.js):
+  // /(?:-cloud|:cloud|\.cloud)(?:$|[-:._])/i
+  for (const name of ['foo-cloud-bar', 'foo-cloud.bar', 'foo-cloud_bar', 'foo-cloud:bar', 'model:cloud', 'model-cloud', 'name.cloud', 'name.cloud:1b']) {
+    assert.throws(() => assertModelName(name), undefined, name);
+  }
+  assert.equal(assertModelName('hf.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF:Q4_K_M'), 'hf.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF:Q4_K_M');
+  assert.equal(assertModelName('gemma3:4b'), 'gemma3:4b');
+  // '/' is not in the canonical suffix class (?:$|[-:._]), so this is accepted
+  // exactly as in the acceptance/self-test checks (the previous vision-core
+  // suffix (?:$|[/:]) rejected it).
+  assert.equal(assertModelName('foo-cloud/bar'), 'foo-cloud/bar');
+});
 test('questions are sanitized and length capped', () => {
   assert.equal(cleanQuestion('  see this  '), 'see this');
   assert.throws(() => cleanQuestion(' \t'));
@@ -70,7 +83,7 @@ test('fuzz large randomized malformed model inputs', () => {
     try {
       const result=assertModelName(value);
       assert.match(result,/^[\w./:-]{1,110}$/);
-      assert.doesNotMatch(result,/(?:[-:]cloud|\.cloud)(?:$|[/:])/i);
+      assert.doesNotMatch(result,/(?:-cloud|:cloud|\.cloud)(?:$|[-:._])/i);
     } catch(error) { assert.ok(error instanceof Error); }
   }
 });

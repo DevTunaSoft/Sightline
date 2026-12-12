@@ -295,7 +295,7 @@ async function refreshModels() {
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     const names = await loadVisionModels(fetch, controller.signal);
-    if (!names.length) throw new Error('No installed vision-capable models found. Try ollama pull gemma3:4b.');
+    if (!names.length) throw new Error('No installed vision-capable models found. Pull a local vision model (e.g. ollama pull hf.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF:Q4_K_M), then Refresh.');
     const current = names.includes(state.model) ? state.model : names.includes(DEFAULT_MODEL) ? DEFAULT_MODEL : names[0];
     ui.modelSelect.replaceChildren();
     for (const name of names) {
