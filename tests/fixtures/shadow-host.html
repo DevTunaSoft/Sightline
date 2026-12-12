@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sightline Shadow Fixture</title>
+  <style>
+    body { font-family: sans-serif; margin: 1rem; }
+    .row { margin: 0.5rem 0; }
+    button, input { min-height: 1.75rem; }
+    #shadow-host { display: block; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <h1>Shadow DOM Fixture</h1>
+  <div class="row">
+    <label for="light-search">Search</label>
+    <input id="light-search" name="light-search" type="search" placeholder="Search records">
+    <button id="light-action" type="button">Light action</button>
+  </div>
+  <div id="shadow-host"></div>
+  <script>
+    const host = document.getElementById('shadow-host');
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `
+      <style>
+        button, input { min-height: 1.75rem; margin: 0.25rem; }
+        label { margin: 0.25rem; }
+        #nested-host { display: block; margin-top: 0.5rem; }
+      </style>
+      <button type="button">Shadow action</button>
+      <label for="shadow-password">Enter password</label>
+      <input id="shadow-password" name="shadow-password" type="text" value="synthetic-secret-shadow-live">
+      <span id="shadow-badge-host"></span>
+      <div id="nested-host"></div>`;
+    // Preceding sibling host in this segment: shadow path suffixes are
+    // per-segment host ordinals, so the nested host below is the second
+    // host in s1 and its contents report path s1/s2 at depth 2 (the same
+    // construction as the fake-DOM nested-shadow test).
+    root.getElementById('shadow-badge-host').attachShadow({ mode: 'open' })
+      .innerHTML = '<span>Shadow badge</span>';
+    const nestedHost = root.getElementById('nested-host');
+    const nestedRoot = nestedHost.attachShadow({ mode: 'open' });
+    nestedRoot.innerHTML = `
+      <style>
+        button { min-height: 1.75rem; margin: 0.25rem; }
+      </style>
+      <button type="button">Nested shadow action</button>`;
+  </script>
+</body>
+</html>
