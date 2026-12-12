@@ -1,6 +1,6 @@
 # Sightline: Requirements, Traceability, and Acceptance Matrix
 
-Updated 2026-11-10. **This file is a specification and evidence map, not a claim that every row is implemented.** Always check the live branch/commit and CI before changing a status.
+Updated 2026-12-12 (Q8). **This file is a specification and evidence map, not a claim that every row is implemented.** Always check the live branch/commit and CI before changing a status.
 
 ## Source-of-truth order
 
@@ -16,20 +16,20 @@ Do not mark a requirement PASS merely because it is described in documents or co
 
 | ID | Requirement / intended user-visible result | Implementation owner or target | Proof required | Baseline status on 2026-11-10 |
 |---|---|---|---|---|
-| SLP-001 | Observe current web page semantically without action | Browser MV3 extension, DOM observer | Chrome+Edge fixture and installed self-test | PR branch documentation reports automated coverage; real acceptance UNVERIFIED |
-| SLP-002 | Explain screenshots, shared screen, or local video locally | Extension, Ollama | Real vision inference, permission lifecycle, memory telemetry | Prototype reported; real acceptance UNVERIFIED |
+| SLP-001 | Observe current web page semantically without action | Browser MV3 extension, DOM observer | Chrome+Edge fixture and installed self-test | installed fixture self-test PASS Chrome 19/19 (2026-11-16) + Edge 19/19 (2026-12-12, test-copy caveat); live-site acceptance UNVERIFIED |
+| SLP-002 | Explain screenshots, shared screen, or local video locally | Extension, Ollama | Real vision inference, permission lifecycle, memory telemetry | PASS both origins on this PC 2026-12-12: Node-origin 38 chars/17783 ms; browser-origin (Edge extension) 331 chars/12129 ms (`68f62f7`); exact-ID origins anomaly unresolved (scheme wildcards used live). Permission lifecycle + memory telemetry UNVERIFIED |
 | SLP-003 | Execute only validated typed browser actions and verify result | Extension executor/task runner | Malformed-action, stale-ref, SPA, iframe and action verification tests | Browser development implementation reported; real acceptance UNVERIFIED |
 | SLP-004 | Bounded planner with pause, cancel, stall detection and recovery | Task core/browser planner | Loop, navigation, interruption, duplicate-effect fault injection | Automated tests reported on development branch; acceptance UNVERIFIED |
-| SLP-005 | Desktop observation via structured UIA/Win32 | Windows adapter in PR #6 | Interactive WPF + representative Windows app trials | PR #6 implemented/CI reported; interactive UNVERIFIED |
-| SLP-006 | Desktop action through semantic patterns and exact readback | Windows Core + FlaUI adapter | Real Invoke/SetValue/focus/changed-window confirmation | PR #6 code/test reports; interactive UNVERIFIED |
+| SLP-005 | Desktop observation via structured UIA/Win32 | Windows adapter in PR #6 | Interactive WPF + representative Windows app trials | implemented; interactive WPF fixture PASS (2026-11-22, re-verified 2026-12-12); real-app trials UNVERIFIED |
+| SLP-006 | Desktop action through semantic patterns and exact readback | Windows Core + FlaUI adapter | Real Invoke/SetValue/focus/changed-window confirmation | code/tests PASS (Core 78/78, safety 34/34, 2026-12-12); interactive fixture PASS; real-app confirmation UNVERIFIED |
 | SLP-007 | No user-input hijack: focus and physical input safeguards | Windows Core/Win32 | Focus theft, race, user-interruption and elevated-window tests | Partial foundation in PR #6; end-to-end UNVERIFIED |
 | SLP-008 | Browser extension communicates securely with Windows orchestrator | Future local IPC adapter | Authenticated bounded IPC, malformed messages, disconnect/restart | NOT IMPLEMENTED per PR #6 |
-| SLP-009 | Local AI routing; tiny memory-efficient model optional | Models adapter, Ollama/GGUF | Offline test, capability detection, RAM/latency before/after | Ollama extension work; embedded GGUF NOT IMPLEMENTED |
+| SLP-009 | Local AI routing; tiny memory-efficient model optional | Models adapter, Ollama/GGUF | Offline test, capability detection, RAM/latency before/after | Ollama PASS both origins 2026-12-12 (see SLP-002; `/api/show` both-key fix `d5b0f7c`); embedded GGUF NOT IMPLEMENTED |
 | SLP-010 | Safety blocks prompt injection, secrets and unsafe actions | Shared policy + adapters | Adversarial fixtures and confirmation scope invalidation | Partial browser/Windows safeguards reported; full cross-surface UNVERIFIED |
 | SLP-011 | Every action has structured bounded redacted evidence | Core diagnostics, browser diagnostics | Secret-canary tests; burst/rotation/retention and recovery tests | PR #6 reports Windows 10k-event stress; real deployment UNVERIFIED |
 | SLP-012 | Idle footprint remains low; no unbounded growth | All components | Repeatable idle/active soak, RAM/private/CPU/handles/threads trend | CI one-sample baseline reported; long soak UNVERIFIED |
 | SLP-013 | Recover safely after process/task/model failure | Task checkpoint/recovery | Kill/restart/corrupt journal and consequential-action replay checks | Browser partial; Windows full recovery NOT VERIFIED |
-| SLP-014 | Beginner-friendly accessible GUI, installation, troubleshooting | Sightline.App + manual | Clean Win11 install, task success by novice, accessibility inspection | Windows GUI/installer NOT IMPLEMENTED per PR #6 |
+| SLP-014 | Beginner-friendly accessible GUI, installation, troubleshooting | Sightline.App + manual | Clean Win11 install, task success by novice, accessibility inspection | WPF approval host Slice 1 implemented (`cb5e8bc`); installer NOT IMPLEMENTED; beginner-GUI acceptance NOT RUN |
 | SLP-015 | User can complete a controlled Yahoo workflow | Yahoo adapter | Read-only readiness; test search; approved reversible Trash; handoff on MFA | Automated tests reported; live controlled acceptance UNVERIFIED |
 | SLP-016 | Ship private by default without paid API or Docker | Packaging + settings | Offline install, network inspection, permissions, update/uninstall | Production distribution UNVERIFIED |
 

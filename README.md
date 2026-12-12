@@ -12,7 +12,7 @@ Sightline is a local-first visual browser agent for Chrome and Edge. It combines
 
 **0.2.0-alpha — active development**
 
-The current `develop` branch includes the browser-agent alpha foundation. The repository check suite is passing. Real installed-browser, live Ollama, and real Yahoo-account acceptance remain separate gates and are not being claimed prematurely.
+The current `develop` branch includes the browser-agent alpha foundation. The repository check suite is passing (364/364 at `bfee2c2`; re-measure at merge). Installed-browser **fixture** self-tests PASS in Chrome and Edge (19/19 each); extension-origin Ollama acceptance PASS on this PC 2026-12-12 (exact-origin form anomaly unresolved). Still separate gates: live debugger-click run (**NOT RUN**), GUI interactive acceptance (**NOT RUN**), and real Yahoo acceptance (**BLOCKED** on operator session).
 
 ## What Sightline can do now
 
@@ -145,6 +145,7 @@ That check is read-only. It does not search, select, move, or delete mail.
 ```text
 npm run check
 npm run benchmark:core
+npm run benchmark:planner
 npm run acceptance:serve
 npm run acceptance:ollama
 ```
@@ -174,7 +175,7 @@ CI validates source/tests and publishes the `extension/` directory as a GitHub A
 
 Sightline is **not production-ready yet**.
 
-Remaining release gates include real Chrome and Edge acceptance, live local-model acceptance, real Yahoo non-destructive/destructive acceptance using controlled test data, long-session resource soak, permission/security review, and release packaging verification.
+Remaining release gates include live debugger-click verification, GUI interactive acceptance, real Yahoo non-destructive/destructive acceptance using controlled test data (BLOCKED on operator session), long-session resource soak, permission/security review, and release packaging verification. (Fixture-level Chrome/Edge self-test and both-origin Ollama acceptance PASS as noted above.)
 
 
 ## Autonomous developer workflow (OpenCode)

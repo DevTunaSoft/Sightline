@@ -1,6 +1,6 @@
 # Sightline Engineering Roadmap
 
-Last updated: 2026-11-11
+Last updated: 2026-12-12 (Q8 at `bfee2c2`)
 
 ## Product direction
 
@@ -9,12 +9,12 @@ Sightline is a **lightweight standalone Windows application** with the existing 
 Core rule: **structured information before pixels; deterministic software before AI.**
 
 ## Phase 0 — Baseline and reconciliation
-Status: **AUTOMATED BASELINE PASS; REAL BROWSER ACCEPTANCE REMAINS**
+Status: **AUTOMATED BASELINE PASS; FIXTURE SELF-TEST PASS Chrome 19/19 + Edge 19/19 (2026-12-12); LIVE-SITE ACCEPTANCE REMAINS**
 
 Browser alpha preserved, CI repaired, Windows duplication audit completed.
 
 ## Phase 1 — Windows Foundation v0
-Status: **AUTOMATED FOUNDATION PASS; REAL DESKTOP ACCEPTANCE REMAINS**
+Status: **AUTOMATED FOUNDATION PASS; INTERACTIVE WPF FIXTURE PASS (2026-11-22; re-verified 2026-12-12); REAL-APP DESKTOP ACCEPTANCE REMAINS**
 
 Implemented: .NET split, bounded/fail-closed UIA observation, element leases, cancellation/budgets, WPF fixture/runner, Windows CI, resource telemetry.
 
@@ -30,21 +30,21 @@ Status: **PARTIAL**
 
 Implemented: Invoke, SetValue/readback, live re-resolution, stale rejection, focus verification, user-activity lease, typed failures, and a bounded single-use approval primitive (SHA-256 digest only; no cached typed values, polling or background worker).
 
-Next: verify the new approval unit tests and disposable WPF acceptance runner on Windows; implement the **trusted production confirmation GUI** and secure reconciliation UI, plus moving-target/geometry protection and additional semantic patterns only as needed.
+Approval tests + WPF runner verified on Windows (Core 78/78, safety 34/34, interactive PASS 2026-12-12). WPF approval host Slice 1 merged (`cb5e8bc`); next: interactive GUI acceptance, then moving-target/geometry protection and additional semantic patterns only as needed.
 
 ## Phase 4 — Reliability and recovery
 Status: **PARTIAL**
 
 Implemented: process/window/snapshot identity binding and bounded UIA circuit breaker. A single pending, write-through Windows mutation journal now fails closed when an action is not confirmed or a previous record remains; the file contains metadata only and the implementation has no resident worker.
 
-Next: verify the .NET journal and WPF acceptance on Windows; add trusted persistent per-user journal provisioning, independent effect reconciliation and production single-use approvals. Complete broader checkpoints, crash-loop protection, transactional file operations, and Windows task resume/cancel/pause.
+Journal + WPF fixture verified 2026-12-12; per-user provisioning + reconciliation host Slice 1 merged (`cb5e8bc`). Next: interactive GUI acceptance. Broader checkpoints, crash-loop protection, transactional file operations, and Windows task resume/cancel/pause remain.
 
 ## Phase 5 — Deterministic Windows capabilities
 Status: **STARTED**
 
 Implemented: bounded top-level window discovery using Win32 EnumWindows with hard result/title limits and no polling.
 
-Next: explicit application launch/attach, bounded process metadata, filesystem, clipboard, File Explorer, Notepad.
+Next: explicit application launch/attach (bounded read-only process metadata implemented, `b894539`), filesystem, clipboard, File Explorer, Notepad.
 
 ## Phase 6 — Browser integration
 
@@ -128,4 +128,8 @@ Memory growth is a defect. Run #251 reduced measured 1,000-cycle idle-session al
 
 ## Existing browser acceptance gates
 
-Installed Chrome, installed Edge, extension-origin Ollama, and real Yahoo controlled acceptance remain required.
+Installed-browser fixture self-tests PASS (Chrome/Edge 19/19); extension-origin Ollama PASS 2026-12-12 (exact-origin form anomaly unresolved). Still required: live debugger fixture run (X-02, NOT RUN), GUI interactive acceptance (NOT RUN), and real Yahoo controlled acceptance (BLOCKED).
+
+## 2026-12-12 — Verification checkpoint (supersedes NOT RUN clauses in dated entries above)
+
+Local at `bfee2c2`: `npm run check` 364/364 PASS (measured in Q8 pass); Windows Core 78/78, safety 34/34, interactive fixture PASS (main-lane `test-windows.ps1` PASS at `280044f`). Ollama issue #4 PASS both origins (Node 38 chars/17783 ms; browser-origin 331 chars/12129 ms, `68f62f7`). Still NOT RUN: live debugger fixture run, GUI interactive acceptance, long-session soak. Still BLOCKED: live Yahoo (operator session).

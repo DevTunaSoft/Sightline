@@ -8,7 +8,7 @@
 - `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-windows.ps1`
 
 ## Acceptance
-- Chrome: all 20 self-test checks PASS (Chrome 157.0.8103.79).
+- Chrome: all 19 success-path self-test checks PASS (Chrome 157.0.8103.79).
 - Ollama: PASS (SmolVLM2-2.2B GGUF).
 - Windows interactive: PASS (15 bounded elements; SetValue -> Invoke -> readback).
 - Edge: not yet run.
