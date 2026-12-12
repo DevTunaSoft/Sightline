@@ -22,7 +22,8 @@ export function normalizeObservationLimits(overrides = {}) {
 }
 
 export function incompleteFrameInventory(inventory) {
-  return Boolean(inventory?.truncated || inventory?.skippedDepth > 0);
+  return Boolean(inventory?.truncated || inventory?.skippedDepth > 0 ||
+    inventory?.skippedInvisible > 0);
 }
 
 // Prevent a single giant DOM text node or accessible name from allocating a
