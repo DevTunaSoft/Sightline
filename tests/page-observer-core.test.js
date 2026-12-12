@@ -291,3 +291,28 @@ test('overlong aria-labelledby references fail closed before lookup', () => {
   assert.equal(hasSensitiveAssociatedLabel(input),true);
   assert.equal(lookups,0);
 });
+
+test('structural effect requires equal shadow path', () => {
+  const inS1={ref:'@e1',role:'checkbox',name:'Select',state:{checked:false},shadow:{path:'s1',depth:1}};
+  const inS2={ref:'@e2',role:'checkbox',name:'Select',state:{checked:false},shadow:{path:'s2',depth:1}};
+  const before={url:'https://example.com/',elements:[inS1,inS2]};
+  // Same role/name and a changed state, but in a different shadow tree:
+  // that is a different target and cannot prove the s1 checkbox changed.
+  const differentShadow={url:'https://example.com/',elements:[
+    {...inS2,state:{checked:true}},
+  ]};
+  assert.equal(hasTargetStructuralEffect(
+    {url:'https://example.com/',elements:[inS1]},differentShadow,{action:'check',ref:'@e1'}),false);
+  // The same shadow path with a concrete state change is structural proof,
+  // even when an identical role/name control exists in another shadow tree.
+  const sameShadow={url:'https://example.com/',elements:[
+    {...inS1,ref:'@e9',state:{checked:true}},{...inS2,state:{checked:false}},
+  ]};
+  assert.equal(hasTargetStructuralEffect(before,sameShadow,{action:'check',ref:'@e1'}),true);
+  // Light-tree targets (no shadow) still match each other, not shadow ones.
+  const light={ref:'@e1',role:'checkbox',name:'Select',state:{checked:false}};
+  assert.equal(hasTargetStructuralEffect(
+    {url:'https://example.com/',elements:[light]},
+    {url:'https://example.com/',elements:[{...light,ref:'@e5',state:{checked:true}}]},
+    {action:'check',ref:'@e1'}),true);
+});
