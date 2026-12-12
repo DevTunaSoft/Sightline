@@ -73,6 +73,15 @@ evidence (command, exit code, counts, commit SHA, CI run where pushed).
   resolution; Name-carried value redaction scope; extension native client;
   installer CI job (workflow scope); GUI acceptance rerun after off-thread fix.
 
+- **Later still:** attach watchdog (observer+executor+focus via shared guard)
+  merged; IPC host + extension client merged (JS 384, Windows 63); handle-flake
+  serialized test merged. Evidence: variance 18/18 (allocations stable, elapsed
+  noisy), idle soak PASS short (GUI flat 118 MiB WS, 0 CPU), Yahoo audit FAIL
+  coverage → fixture-test lane running.
+- **RUNNING now:** a11y fixer · FlaUI hang investigator · IPC live verifier ·
+  Yahoo fixture-tests fixer. Queued next: shared-automation refactor (after
+  investigator verdict), AFH window-observe implementation, GUI acceptance rerun.
+
 ## QUEUED — dispatch in order as dependencies clear
 
 ### Q1. Chrome installed-browser self-test (issue #3, Chrome half on this PC)
