@@ -151,16 +151,36 @@ begin
   Result := FileExists(PendingJournalPath);
 end;
 
+{ Silent-mode detection for both engines. WizardSilent is setup-only and
+  UninstallSilent is uninstaller-only: calling WizardSilent during
+  Uninstall raises a runtime error dialog (live-verified), so branch on
+  IsUninstaller and only ever call the function valid in this engine. }
+function IsSilentMode: Boolean;
+begin
+  if IsUninstaller then
+    Result := UninstallSilent
+  else
+    Result := WizardSilent;
+end;
+
 { Show the pending-journal warning. Returns False only when the user picks
   Cancel, so install/uninstall can abort before anything changes. The
   journal file itself is only ever read (FileExists) here -- never written,
-  moved, truncated, or deleted by installer code on any path. }
+  moved, truncated, or deleted by installer code on any path.
+  Silent mode (/VERYSILENT /SUPPRESSMSGBOXES): MsgBox would still block
+  waiting for a click nobody can give, so no dialog is shown; the finding
+  is written to the install log and execution continues exactly as the
+  interactive OK path does (the journal stays untouched either way). }
 function WarnAboutPendingJournal(Context: String): Boolean;
 begin
   Result := True;
   if HasPendingJournal then
   begin
-    if MsgBox('Warning: ' + Context + ' found a pending Sightline mutation journal at:' + #13#10 + PendingJournalPath + #13#10 + #13#10 + 'This record describes an action whose effect could not be verified. It will be preserved untouched: this installer will not modify or delete it.' + #13#10 + 'Before relying on Sightline actions again, resolve it in Sightline by re-inspecting the target. An unknown effect is not a retry authorization.' + #13#10 + #13#10 + 'Choose OK to continue, or Cancel to abort.', mbInformation, MB_OKCANCEL) = idCancel then
+    if IsSilentMode then
+    begin
+      Log('Sightline: pending mutation journal found at ' + PendingJournalPath + ' during ' + Context + '; preserved untouched, continuing without prompting (silent mode).');
+    end
+    else if MsgBox('Warning: ' + Context + ' found a pending Sightline mutation journal at:' + #13#10 + PendingJournalPath + #13#10 + #13#10 + 'This record describes an action whose effect could not be verified. It will be preserved untouched: this installer will not modify or delete it.' + #13#10 + 'Before relying on Sightline actions again, resolve it in Sightline by re-inspecting the target. An unknown effect is not a retry authorization.' + #13#10 + #13#10 + 'Choose OK to continue, or Cancel to abort.', mbInformation, MB_OKCANCEL) = idCancel then
       Result := False;
   end;
 end;
@@ -210,7 +230,16 @@ begin
   Result := True;
   if not IsDotNetDesktopRuntime8X64Installed then
   begin
-    MsgBox('Sightline requires the Microsoft .NET Desktop Runtime 8.0 (x64) and it was not detected on this computer.' + #13#10 + #13#10 + 'Please install it, then run this installer again:' + #13#10 + '1. Open https://dotnet.microsoft.com/download/dotnet/8.0/runtime' + #13#10 + '2. Download the Windows Desktop Runtime, x64 installer (not the ASP.NET Core Runtime and not x86/ARM64).' + #13#10 + '3. Run the downloaded installer, accept its license, and keep the default install location.' + #13#10 + #13#10 + 'Sightline v1 is a framework-dependent build and does not bundle the runtime.', mbError, MB_OK);
+    { Silent mode must not block on a dialog nobody can click: log the
+      instructions and abort (same False outcome as the interactive path). }
+    if IsSilentMode then
+    begin
+      Log('Sightline: Microsoft .NET Desktop Runtime 8.0 (x64) was not detected; aborting install without prompting (silent mode). Install the Windows Desktop Runtime x64 from https://dotnet.microsoft.com/download/dotnet/8.0/runtime (not the ASP.NET Core Runtime, not x86/ARM64), then re-run this installer.');
+    end
+    else
+    begin
+      MsgBox('Sightline requires the Microsoft .NET Desktop Runtime 8.0 (x64) and it was not detected on this computer.' + #13#10 + #13#10 + 'Please install it, then run this installer again:' + #13#10 + '1. Open https://dotnet.microsoft.com/download/dotnet/8.0/runtime' + #13#10 + '2. Download the Windows Desktop Runtime, x64 installer (not the ASP.NET Core Runtime and not x86/ARM64).' + #13#10 + '3. Run the downloaded installer, accept its license, and keep the default install location.' + #13#10 + #13#10 + 'Sightline v1 is a framework-dependent build and does not bundle the runtime.', mbError, MB_OK);
+    end;
     Result := False;
   end
   else
