@@ -23,7 +23,10 @@
 export const NATIVE_HOST_NAME = 'sightline.windows';
 export const NATIVE_PROTOCOL_VERSION = 1;
 
-const DEFAULT_TIMEOUT_MS = 3000;
+// 8s default: a cold first launch of the built .NET host (process spawn +
+// runtime init) exceeded 3s once under heavy machine load in live panel
+// verification; warm pings answer in ~270ms. Explicit timeoutMs still wins.
+const DEFAULT_TIMEOUT_MS = 8000;
 const MAX_TIMEOUT_MS = 30000;
 const MAX_REPLY_CHARS = 65536;
 const MAX_CAPABILITIES = 32;
@@ -79,7 +82,7 @@ function unavailable(reason) {
 /**
  * Ping the Windows companion once. Never throws/rejects to the caller.
  *
- * Primary signature: pingNativeCompanion({ timeoutMs = 3000 } = {}, chromeApi)
+ * Primary signature: pingNativeCompanion({ timeoutMs = 8000 } = {}, chromeApi)
  * where chromeApi defaults to the global extension API (chrome, then
  * browser). For injection-style callers in the shapes used by the other
  * extension modules, a chromeApi passed as the first argument, inside the
