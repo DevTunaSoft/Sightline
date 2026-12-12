@@ -10,8 +10,8 @@ public sealed record UiaRuntimeOptions(
     public static UiaRuntimeOptions Default { get; } =
         new(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5));
 
-    // Bounds only the observer's FlaUI Attach/GetMainWindow phase (see
-    // FlaUiDesktopObserver). A hung UIA provider can block that phase
+    // Bounds only the FlaUI Attach/GetMainWindow phase (see
+    // FlaUiAttachGuard). A hung UIA provider can block that phase
     // indefinitely, unlike the connection/transaction timeouts above which
     // FlaUI applies per provider call after attach succeeds.
     public TimeSpan EffectiveAttachTimeout => AttachTimeout ?? TimeSpan.FromSeconds(5);

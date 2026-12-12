@@ -1,4 +1,3 @@
-using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
 using Sightline.Core;
 
@@ -33,7 +32,7 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
         _journal = journal;
     }
 
-    public ValueTask<ActionReceipt> ExecuteAsync(
+    public async ValueTask<ActionReceipt> ExecuteAsync(
         SemanticSnapshot snapshot,
         SemanticAction action,
         CancellationToken cancellationToken = default)
@@ -45,9 +44,9 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
 
         if (!DesktopActionValidation.IsValid(action))
         {
-            return ValueTask.FromResult(Recorded(
+            return Recorded(
                 action, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.ControlNotActionable, "Malformed or oversized desktop action.")));
+                Fail(SightlineErrorCode.ControlNotActionable, "Malformed or oversized desktop action."));
         }
 
         if (!_leases.TryResolve(
@@ -58,9 +57,9 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
                 out var locator) ||
             locator is null)
         {
-            return ValueTask.FromResult(Recorded(
+            return Recorded(
                 action, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.StateChanged, "Element reference is stale.")));
+                Fail(SightlineErrorCode.StateChanged, "Element reference is stale."));
         }
 
         // Sensitive observation intentionally erases identifying metadata. Check
@@ -68,15 +67,28 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
         // credential controls cannot be misreported as ordinary stale targets.
         if (locator.IsSensitive || SensitiveControlPolicy.IsSensitive(false, locator.Name, locator.AutomationId))
         {
-            return ValueTask.FromResult(Recorded(
+            return Recorded(
                 action, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.PermissionDenied, "Sensitive control actions are not permitted.")));
+                Fail(SightlineErrorCode.PermissionDenied, "Sensitive control actions are not permitted."));
         }
 
         if (!locator.IsIdentifiable)
-            return ValueTask.FromResult(Recorded(
+            return Recorded(
                 action, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.StateChanged, "Control lacks reliable identifying metadata.")));
+                Fail(SightlineErrorCode.StateChanged, "Control lacks reliable identifying metadata."));
+
+        // Windowless fast-fail BEFORE consuming the one-shot approval: a live
+        // process with no main window can never be acted on, so burning the
+        // approval (and touching the journal) would be pure loss. The
+        // pre-check is a local process query; the circuit is untouched
+        // because no provider is contacted. Unavailable (dead/unresolvable
+        // pid) deliberately falls through to the existing approval/journal/
+        // circuit ordering below — the watchdog-bounded attach then fails
+        // fast into the generic UiaUnavailable receipt, and stale/fake
+        // snapshot deny-ordering is preserved.
+        if (FlaUiAttachGuard.CheckMainWindow(snapshot.ProcessId) == MainWindowPrecheck.NoMainWindow)
+            return Recorded(action, snapshot.ProcessId, started,
+                Fail(SightlineErrorCode.WindowNotFound, "Target window is unavailable."));
 
         // All desktop mutations require a trusted, action-specific host approval.
         // No Windows approval UI has been shipped; default is intentionally DENY.
@@ -86,14 +98,14 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
         catch { approved = false; }
         if (!approved)
         {
-            return ValueTask.FromResult(Recorded(
+            return Recorded(
                 action, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.ConfirmationRequired, "Explicit trusted Windows action approval is required.")));
+                Fail(SightlineErrorCode.ConfirmationRequired, "Explicit trusted Windows action approval is required."));
         }
 
         if (_journal is null)
-            return ValueTask.FromResult(Recorded(action, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.PermissionDenied, "Durable Windows mutation journal is required.")));
+            return Recorded(action, snapshot.ProcessId, started,
+                Fail(SightlineErrorCode.PermissionDenied, "Durable Windows mutation journal is required."));
 
         // Avoid allocating a FlaUI automation session when a prior, unresolved
         // action already blocks mutation. Inaccessible journal state fails closed.
@@ -101,98 +113,149 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
         try { pending = _journal.HasPending; }
         catch { pending = true; }
         if (pending)
-            return ValueTask.FromResult(Recorded(action, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.UnknownEffect, "Previous desktop action requires reconciliation.")));
+            return Recorded(action, snapshot.ProcessId, started,
+                Fail(SightlineErrorCode.UnknownEffect, "Previous desktop action requires reconciliation."));
 
         if (!_circuitBreaker.TryEnter(snapshot.ProcessId))
         {
-            return ValueTask.FromResult(Recorded(
+            return Recorded(
                 action, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.UiaUnavailable, "UI Automation circuit is temporarily open.")));
+                Fail(SightlineErrorCode.UiaUnavailable, "UI Automation circuit is temporarily open."));
         }
 
-        var mutationStarted = false;
+        // Written by the guard's worker thread before the mutation, read by
+        // the catches below (including on abandon/cancel paths where the
+        // worker may still be alive), so this is an interlocked flag.
+        var mutationStarted = 0;
         try
         {
-            using var application = Application.Attach(snapshot.ProcessId);
-            using var automation = FlaUiAutomationFactory.Create(_runtimeOptions);
-            var window = application.GetMainWindow(automation);
-            if (window is null)
-                return ValueTask.FromResult(HealthyFailure(action, snapshot.ProcessId, started,
-                    SightlineErrorCode.WindowNotFound, "Target window is unavailable."));
-
-            if (window.Properties.NativeWindowHandle.ValueOrDefault != snapshot.WindowHandle)
-                return ValueTask.FromResult(HealthyFailure(action, snapshot.ProcessId, started,
-                    SightlineErrorCode.StateChanged, "Target window identity changed."));
-
-            var element = _resolver.ResolveUnique(window, automation, locator, cancellationToken);
-            if (element is null)
-                return ValueTask.FromResult(HealthyFailure(action, snapshot.ProcessId, started,
-                    SightlineErrorCode.StateChanged, "Target element changed or is ambiguous."));
-
-            // Re-check against the live provider before any side effect.
-            // Unknown password metadata is not permission to act.
-            var isPassword = Safe(() => element.Properties.IsPassword.Value, true);
-            var liveName = SafeText(() => element.Name);
-            var liveAutomationId = SafeText(() => element.AutomationId);
-            if (SensitiveControlPolicy.IsSensitive(isPassword, liveName, liveAutomationId))
-                return ValueTask.FromResult(HealthyFailure(action, snapshot.ProcessId, started,
-                    SightlineErrorCode.PermissionDenied, "Sensitive control actions are not permitted."));
-
-            if (!Safe(() => element.IsEnabled, false))
-                return ValueTask.FromResult(HealthyFailure(action, snapshot.ProcessId, started,
-                    SightlineErrorCode.ControlNotActionable, "Target control is disabled."));
-
-            // Persist a single bounded record *before* touching the provider.
-            // Missing storage and unresolved actions both fail closed.
-            cancellationToken.ThrowIfCancellationRequested();
-            bool durable;
-            try { durable = _journal.TryBegin(snapshot, action); }
-            catch { durable = false; }
-            if (!durable)
-                return ValueTask.FromResult(HealthyFailure(action, snapshot.ProcessId, started,
-                    SightlineErrorCode.UnknownEffect, "Unresolved or unavailable action journal; reconcile before retry."));
-
-            // An exception after this boundary may mean the action was applied.
-            mutationStarted = true;
-            cancellationToken.ThrowIfCancellationRequested();
-            var receipt = action.Kind switch
+            // Attach watchdog (FlaUiAttachGuard): attach/GetMainWindow run on
+            // the guard's worker thread bounded by EffectiveAttachTimeout,
+            // and ALL remaining FlaUI/journal/mutation work stays on that
+            // thread so no FlaUI object crosses apartments. On attach
+            // timeout the guard throws before any of this body beyond attach
+            // can run; the inner catch returns a pre-mutation receipt.
+            ActionReceipt? receipt;
+            try
             {
-                SemanticActionKind.Invoke => Invoke(element),
-                SemanticActionKind.SetValue => SetValue(element, action.Value),
-                _ => Fail(SightlineErrorCode.ControlNotActionable, "Unsupported semantic action.")
-            };
+                receipt = await FlaUiAttachGuard.RunWithAttachWatchdogAsync<ActionReceipt>(
+                    snapshot.ProcessId,
+                    _runtimeOptions,
+                    cancellationToken,
+                    (application, automation, window, isAbandoned) =>
+                    {
+                        if (isAbandoned())
+                            return null;
+                        if (window is null)
+                            return HealthyFailure(action, snapshot.ProcessId, started,
+                                SightlineErrorCode.WindowNotFound, "Target window is unavailable.");
 
-            if (receipt.Ok && receipt.Verified)
-            {
-                bool cleared;
-                try { cleared = _journal.TryCompleteVerified(); }
-                catch { cleared = false; }
-                if (!cleared)
-                    receipt = Fail(SightlineErrorCode.UnknownEffect,
-                        "Verified action could not clear its durable record; reconcile before retry.");
-                else
-                    receipt = DesktopMutationOutcome.RequireVerifiedEffect(receipt);
+                        if (window.Properties.NativeWindowHandle.ValueOrDefault != snapshot.WindowHandle)
+                            return HealthyFailure(action, snapshot.ProcessId, started,
+                                SightlineErrorCode.StateChanged, "Target window identity changed.");
+
+                        if (isAbandoned())
+                            return null;
+
+                        var element = _resolver.ResolveUnique(window, automation, locator, cancellationToken);
+                        if (element is null)
+                            return HealthyFailure(action, snapshot.ProcessId, started,
+                                SightlineErrorCode.StateChanged, "Target element changed or is ambiguous.");
+
+                        // Re-check against the live provider before any side effect.
+                        // Unknown password metadata is not permission to act.
+                        var isPassword = Safe(() => element.Properties.IsPassword.Value, true);
+                        var liveName = SafeText(() => element.Name);
+                        var liveAutomationId = SafeText(() => element.AutomationId);
+                        if (SensitiveControlPolicy.IsSensitive(isPassword, liveName, liveAutomationId))
+                            return HealthyFailure(action, snapshot.ProcessId, started,
+                                SightlineErrorCode.PermissionDenied, "Sensitive control actions are not permitted.");
+
+                        if (!Safe(() => element.IsEnabled, false))
+                            return HealthyFailure(action, snapshot.ProcessId, started,
+                                SightlineErrorCode.ControlNotActionable, "Target control is disabled.");
+
+                        // Persist a single bounded record *before* touching the provider.
+                        // Missing storage and unresolved actions both fail closed.
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        // CRITICAL: final abandoned check immediately before
+                        // TryBegin. If the caller already timed out/cancelled
+                        // during attach, abort here without touching the
+                        // journal or provider, so no mutation can land after
+                        // a failure receipt has been returned.
+                        if (isAbandoned())
+                            return null;
+
+                        bool durable;
+                        try { durable = _journal.TryBegin(snapshot, action); }
+                        catch { durable = false; }
+                        if (!durable)
+                            return HealthyFailure(action, snapshot.ProcessId, started,
+                                SightlineErrorCode.UnknownEffect, "Unresolved or unavailable action journal; reconcile before retry.");
+
+                        // An exception after this boundary may mean the action was applied.
+                        Interlocked.Exchange(ref mutationStarted, 1);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var mutationReceipt = action.Kind switch
+                        {
+                            SemanticActionKind.Invoke => Invoke(element),
+                            SemanticActionKind.SetValue => SetValue(element, action.Value),
+                            _ => Fail(SightlineErrorCode.ControlNotActionable, "Unsupported semantic action.")
+                        };
+
+                        if (mutationReceipt.Ok && mutationReceipt.Verified)
+                        {
+                            bool cleared;
+                            try { cleared = _journal.TryCompleteVerified(); }
+                            catch { cleared = false; }
+                            if (!cleared)
+                                mutationReceipt = Fail(SightlineErrorCode.UnknownEffect,
+                                    "Verified action could not clear its durable record; reconcile before retry.");
+                            else
+                                mutationReceipt = DesktopMutationOutcome.RequireVerifiedEffect(mutationReceipt);
+                        }
+                        else
+                        {
+                            // An accepted Invoke is NOT proof of an application effect.
+                            // Preserve the file and mark the attempt as unknown; callers
+                            // must not continue or replay it until independent review.
+                            try { _journal.PreserveUnknown(); } catch { }
+                            mutationReceipt = DesktopMutationOutcome.RequireVerifiedEffect(mutationReceipt);
+                        }
+                        _circuitBreaker.RecordSuccess(snapshot.ProcessId);
+                        return Recorded(action, snapshot.ProcessId, started, mutationReceipt);
+                    }).ConfigureAwait(false);
             }
-            else
+            catch (AttachTimeoutException)
             {
-                // An accepted Invoke is NOT proof of an application effect.
-                // Preserve the file and mark the attempt as unknown; callers
-                // must not continue or replay it until independent review.
-                try { _journal.PreserveUnknown(); } catch { }
-                receipt = DesktopMutationOutcome.RequireVerifiedEffect(receipt);
+                // Attach phase only: mutation cannot have begun and the
+                // journal is untouched (the abandoned worker rechecks the
+                // flag before TryBegin and disposes on its own thread).
+                _circuitBreaker.RecordFailure(snapshot.ProcessId);
+                return Recorded(action, snapshot.ProcessId, started,
+                    Fail(SightlineErrorCode.UiaUnavailable, "UI Automation attach timed out."));
             }
-            _circuitBreaker.RecordSuccess(snapshot.ProcessId);
-            return ValueTask.FromResult(Recorded(action, snapshot.ProcessId, started, receipt));
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (receipt is null)
+            {
+                // Worker aborted via the abandoned flag before TryBegin, so
+                // no mutation began; fail closed without touching the journal.
+                _circuitBreaker.RecordFailure(snapshot.ProcessId);
+                return Recorded(action, snapshot.ProcessId, started,
+                    Fail(SightlineErrorCode.UiaUnavailable, "UI Automation attach was abandoned."));
+            }
+            return receipt;
         }
         catch (OperationCanceledException)
         {
             _circuitBreaker.RecordNeutral(snapshot.ProcessId);
-            if (mutationStarted)
+            if (Volatile.Read(ref mutationStarted) != 0)
             {
                 try { _journal?.PreserveUnknown(); } catch { }
-                return ValueTask.FromResult(Recorded(action, snapshot.ProcessId, started,
-                    Fail(SightlineErrorCode.UnknownEffect, "Action was interrupted after mutation began; reconcile before retry.")));
+                return Recorded(action, snapshot.ProcessId, started,
+                    Fail(SightlineErrorCode.UnknownEffect, "Action was interrupted after mutation began; reconcile before retry."));
             }
             RecordCancelled(action, snapshot.ProcessId, started);
             throw;
@@ -200,15 +263,15 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
         catch
         {
             _circuitBreaker.RecordFailure(snapshot.ProcessId);
-            if (mutationStarted)
+            if (Volatile.Read(ref mutationStarted) != 0)
             {
                 try { _journal?.PreserveUnknown(); } catch { }
             }
-            return ValueTask.FromResult(Recorded(
+            return Recorded(
                 action, snapshot.ProcessId, started,
-                mutationStarted
+                Volatile.Read(ref mutationStarted) != 0
                     ? Fail(SightlineErrorCode.UnknownEffect, "UI Automation failed after mutation began; reconcile before retry.")
-                    : Fail(SightlineErrorCode.UiaUnavailable, "UI Automation rejected the requested action.")));
+                    : Fail(SightlineErrorCode.UiaUnavailable, "UI Automation rejected the requested action."));
         }
     }
 

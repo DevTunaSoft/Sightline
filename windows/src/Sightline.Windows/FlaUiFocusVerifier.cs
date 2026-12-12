@@ -1,4 +1,3 @@
-using FlaUI.Core;
 using Sightline.Core;
 
 namespace Sightline.Windows;
@@ -26,7 +25,7 @@ public sealed class FlaUiFocusVerifier : IDesktopFocusVerifier
         _diagnostics = diagnostics;
     }
 
-    public ValueTask<FocusReceipt> FocusAndVerifyAsync(
+    public async ValueTask<FocusReceipt> FocusAndVerifyAsync(
         SemanticSnapshot snapshot,
         string elementRef,
         CancellationToken cancellationToken = default)
@@ -43,65 +42,111 @@ public sealed class FlaUiFocusVerifier : IDesktopFocusVerifier
                 out var locator) ||
             locator is null)
         {
-            return ValueTask.FromResult(Recorded(
+            return Recorded(
                 elementRef, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.StateChanged, "Element reference is stale.")));
+                Fail(SightlineErrorCode.StateChanged, "Element reference is stale."));
         }
 
         // Focusing a password control can also expose it to subsequent keyboard
         // events; reject it even when the requested operation is only focus.
         if (locator.IsSensitive || SensitiveControlPolicy.IsSensitive(false, locator.Name, locator.AutomationId))
-            return ValueTask.FromResult(Recorded(elementRef, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.PermissionDenied, "Sensitive controls cannot be focused.")));
+            return Recorded(elementRef, snapshot.ProcessId, started,
+                Fail(SightlineErrorCode.PermissionDenied, "Sensitive controls cannot be focused."));
         if (!locator.IsIdentifiable)
-            return ValueTask.FromResult(Recorded(elementRef, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.StateChanged, "Control lacks reliable identifying metadata.")));
+            return Recorded(elementRef, snapshot.ProcessId, started,
+                Fail(SightlineErrorCode.StateChanged, "Control lacks reliable identifying metadata."));
+
+        // Windowless fast-fail: a live process with no main window can never
+        // be focused into. The pre-check is a local process query and the
+        // circuit is untouched because no provider is contacted.
+        // Unavailable (dead/unresolvable pid) falls through to the existing
+        // circuit/guard ordering below; the watchdog-bounded attach then
+        // fails fast into the generic UiaUnavailable receipt.
+        if (FlaUiAttachGuard.CheckMainWindow(snapshot.ProcessId) == MainWindowPrecheck.NoMainWindow)
+            return Recorded(elementRef, snapshot.ProcessId, started,
+                Fail(SightlineErrorCode.WindowNotFound, "Target window is unavailable."));
 
         if (!_circuitBreaker.TryEnter(snapshot.ProcessId))
         {
-            return ValueTask.FromResult(Recorded(
+            return Recorded(
                 elementRef, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.UiaUnavailable, "UI Automation circuit is temporarily open.")));
+                Fail(SightlineErrorCode.UiaUnavailable, "UI Automation circuit is temporarily open."));
         }
 
         try
         {
-            using var application = Application.Attach(snapshot.ProcessId);
-            using var automation = FlaUiAutomationFactory.Create(_runtimeOptions);
-            var window = application.GetMainWindow(automation);
-            if (window is null)
-                return ValueTask.FromResult(HealthyFailure(elementRef, snapshot.ProcessId, started,
-                    SightlineErrorCode.WindowNotFound, "Target window is unavailable."));
+            // Attach watchdog (FlaUiAttachGuard): attach/GetMainWindow and
+            // all remaining FlaUI work stay on the guard's worker thread
+            // bounded by EffectiveAttachTimeout; only the managed receipt
+            // crosses back. On timeout the abandoned worker rechecks the
+            // flag before resolving/focusing and disposes on its own thread.
+            FocusReceipt? receipt;
+            try
+            {
+                receipt = await FlaUiAttachGuard.RunWithAttachWatchdogAsync<FocusReceipt>(
+                    snapshot.ProcessId,
+                    _runtimeOptions,
+                    cancellationToken,
+                    (application, automation, window, isAbandoned) =>
+                    {
+                        if (isAbandoned())
+                            return null;
+                        if (window is null)
+                            return HealthyFailure(elementRef, snapshot.ProcessId, started,
+                                SightlineErrorCode.WindowNotFound, "Target window is unavailable.");
 
-            if (window.Properties.NativeWindowHandle.ValueOrDefault != snapshot.WindowHandle)
-                return ValueTask.FromResult(HealthyFailure(elementRef, snapshot.ProcessId, started,
-                    SightlineErrorCode.StateChanged, "Target window identity changed."));
+                        if (window.Properties.NativeWindowHandle.ValueOrDefault != snapshot.WindowHandle)
+                            return HealthyFailure(elementRef, snapshot.ProcessId, started,
+                                SightlineErrorCode.StateChanged, "Target window identity changed.");
 
-            var element = _resolver.ResolveUnique(window, automation, locator, cancellationToken);
-            if (element is null)
-                return ValueTask.FromResult(HealthyFailure(elementRef, snapshot.ProcessId, started,
-                    SightlineErrorCode.StateChanged, "Target element changed or is ambiguous."));
+                        if (isAbandoned())
+                            return null;
 
-            // Provider state may change between observation and focus.
-            var isPassword = Safe(() => element.Properties.IsPassword.Value, true);
-            var name = SafeText(() => element.Name);
-            var automationId = SafeText(() => element.AutomationId);
-            if (SensitiveControlPolicy.IsSensitive(isPassword, name, automationId))
-                return ValueTask.FromResult(HealthyFailure(elementRef, snapshot.ProcessId, started,
-                    SightlineErrorCode.PermissionDenied, "Sensitive controls cannot be focused."));
+                        var element = _resolver.ResolveUnique(window, automation, locator, cancellationToken);
+                        if (element is null)
+                            return HealthyFailure(elementRef, snapshot.ProcessId, started,
+                                SightlineErrorCode.StateChanged, "Target element changed or is ambiguous.");
 
-            if (!element.Properties.IsKeyboardFocusable.ValueOrDefault)
-                return ValueTask.FromResult(HealthyFailure(elementRef, snapshot.ProcessId, started,
-                    SightlineErrorCode.ControlNotActionable, "Target cannot accept keyboard focus."));
+                        // Provider state may change between observation and focus.
+                        var isPassword = Safe(() => element.Properties.IsPassword.Value, true);
+                        var name = SafeText(() => element.Name);
+                        var automationId = SafeText(() => element.AutomationId);
+                        if (SensitiveControlPolicy.IsSensitive(isPassword, name, automationId))
+                            return HealthyFailure(elementRef, snapshot.ProcessId, started,
+                                SightlineErrorCode.PermissionDenied, "Sensitive controls cannot be focused.");
 
-            element.Focus();
-            var verified = element.Properties.HasKeyboardFocus.ValueOrDefault;
-            var receipt = verified
-                ? new FocusReceipt(true, null, "Target reported keyboard focus.")
-                : Fail(SightlineErrorCode.VerificationFailed, "Target did not report keyboard focus after focus request.");
+                        if (!element.Properties.IsKeyboardFocusable.ValueOrDefault)
+                            return HealthyFailure(elementRef, snapshot.ProcessId, started,
+                                SightlineErrorCode.ControlNotActionable, "Target cannot accept keyboard focus.");
 
-            _circuitBreaker.RecordSuccess(snapshot.ProcessId);
-            return ValueTask.FromResult(Recorded(elementRef, snapshot.ProcessId, started, receipt));
+                        if (isAbandoned())
+                            return null;
+
+                        element.Focus();
+                        var verified = element.Properties.HasKeyboardFocus.ValueOrDefault;
+                        var focusReceipt = verified
+                            ? new FocusReceipt(true, null, "Target reported keyboard focus.")
+                            : Fail(SightlineErrorCode.VerificationFailed, "Target did not report keyboard focus after focus request.");
+
+                        _circuitBreaker.RecordSuccess(snapshot.ProcessId);
+                        return Recorded(elementRef, snapshot.ProcessId, started, focusReceipt);
+                    }).ConfigureAwait(false);
+            }
+            catch (AttachTimeoutException)
+            {
+                _circuitBreaker.RecordFailure(snapshot.ProcessId);
+                return Recorded(elementRef, snapshot.ProcessId, started,
+                    Fail(SightlineErrorCode.UiaUnavailable, "UI Automation attach timed out."));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (receipt is null)
+            {
+                _circuitBreaker.RecordFailure(snapshot.ProcessId);
+                return Recorded(elementRef, snapshot.ProcessId, started,
+                    Fail(SightlineErrorCode.UiaUnavailable, "UI Automation attach was abandoned."));
+            }
+            return receipt;
         }
         catch (OperationCanceledException)
         {
@@ -122,9 +167,9 @@ public sealed class FlaUiFocusVerifier : IDesktopFocusVerifier
         catch
         {
             _circuitBreaker.RecordFailure(snapshot.ProcessId);
-            return ValueTask.FromResult(Recorded(
+            return Recorded(
                 elementRef, snapshot.ProcessId, started,
-                Fail(SightlineErrorCode.UiaUnavailable, "UI Automation could not verify keyboard focus.")));
+                Fail(SightlineErrorCode.UiaUnavailable, "UI Automation could not verify keyboard focus."));
         }
     }
 
