@@ -138,6 +138,86 @@ internal static class FlaUiAttachGuard
         return await worker.ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Same supervisor semantics as <see cref="RunWithAttachWatchdogAsync"/>
+    /// for window selection by HWND, which needs no Application.Attach:
+    /// the worker creates the automation via the factory and runs
+    /// <paramref name="acquireWindow"/> (for example
+    /// <c>automation.FromHandle(hwnd)</c>) as the bounded attach phase,
+    /// signals completion, then runs <paramref name="workOnWorker"/> on
+    /// that same worker thread. Only the attach phase is time-bounded by
+    /// EffectiveAttachTimeout; acquisition faults signal completion too
+    /// so the real error rethrows instead of a timeout. On timeout the
+    /// abandoned flag is set (workOnWorker must recheck it before any
+    /// side effect), AttachTimeoutException is thrown to the caller, and
+    /// the automation is disposed on the worker thread when/if acquisition
+    /// unblocks.
+    /// </summary>
+    public static async Task<T?> RunWithWindowWatchdogAsync<T>(
+        UiaRuntimeOptions runtimeOptions,
+        CancellationToken cancellationToken,
+        Func<UIA3Automation, AutomationElement?> acquireWindow,
+        Func<UIA3Automation, AutomationElement?, Func<bool>, T?> workOnWorker)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(runtimeOptions);
+        ArgumentNullException.ThrowIfNull(acquireWindow);
+        ArgumentNullException.ThrowIfNull(workOnWorker);
+        runtimeOptions.Validate();
+
+        var attachPhaseDone = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var abandoned = 0;
+        var worker = Task.Run<T?>(() =>
+        {
+            UIA3Automation? automation = null;
+            try
+            {
+                automation = FlaUiAutomationFactory.Create(runtimeOptions);
+                var window = acquireWindow(automation);
+                attachPhaseDone.TrySetResult();
+                return workOnWorker(
+                    automation,
+                    window,
+                    () => Volatile.Read(ref abandoned) != 0);
+            }
+            catch
+            {
+                // Signal faults during acquisition too, so the supervisor
+                // rethrows the real error instead of waiting out the
+                // attach timeout.
+                attachPhaseDone.TrySetResult();
+                throw;
+            }
+            finally
+            {
+                automation?.Dispose();
+            }
+        });
+
+        try
+        {
+            await attachPhaseDone.Task
+                .WaitAsync(runtimeOptions.EffectiveAttachTimeout, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Volatile.Write(ref abandoned, 1);
+            ObserveAbandonedWorker(worker);
+            throw new AttachTimeoutException(
+                $"{SightlineErrorCode.UiaUnavailable}: attach timed out.");
+        }
+        catch (OperationCanceledException)
+        {
+            Volatile.Write(ref abandoned, 1);
+            ObserveAbandonedWorker(worker);
+            throw;
+        }
+
+        return await worker.ConfigureAwait(false);
+    }
+
     private static void ObserveAbandonedWorker(Task worker) =>
         _ = worker.ContinueWith(
             static completed => { _ = completed.Exception; },

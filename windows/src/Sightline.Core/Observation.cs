@@ -41,6 +41,20 @@ public interface IDesktopObserver
         int processId,
         ObservationBudget budget,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Observes one specific top-level window selected by its HWND,
+    /// rather than the main window of its owner process. Additive to
+    /// <see cref="ObserveAsync"/> (which is unchanged); the default
+    /// implementation fails closed for observers that do not support
+    /// per-window selection.
+    /// </summary>
+    ValueTask<SemanticSnapshot> ObserveWindowAsync(
+        long windowHandle,
+        ObservationBudget budget,
+        CancellationToken ct = default) =>
+        throw new InvalidOperationException(
+            $"{SightlineErrorCode.UiaUnavailable}: window observation is not supported by this observer.");
 }
 
 public enum SightlineErrorCode

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Sightline.Core;
 using Sightline.Windows;
 using Xunit;
@@ -56,6 +57,111 @@ public sealed class ObserverAttachTests
             stopwatch.Elapsed < TimeSpan.FromSeconds(10),
             $"Dead-process observation took {stopwatch.Elapsed}; expected a fast failure.");
     }
+
+    [Fact]
+    public async Task ObserveWindow_zero_or_negative_handle_fails_fast_with_window_not_found()
+    {
+        var observer = new FlaUiDesktopObserver();
+        foreach (var handle in new long[] { 0, -1 })
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await observer.ObserveWindowAsync(handle, new ObservationBudget()));
+            stopwatch.Stop();
+
+            Assert.Equal(SightlineErrorCode.WindowNotFound.ToString(), exception.Message);
+            Assert.True(
+                stopwatch.Elapsed < TimeSpan.FromSeconds(10),
+                $"Invalid-handle observation took {stopwatch.Elapsed}; expected a fast failure.");
+        }
+    }
+
+    [Fact]
+    public async Task ObserveWindow_bogus_handle_fails_fast_with_window_not_found()
+    {
+        // int.MaxValue is never a live HWND on Windows; guard anyway in
+        // case handle reuse makes this precondition not hold.
+        const long bogusHandle = int.MaxValue;
+        if (IsWindow((nint)bogusHandle))
+            return;
+
+        var observer = new FlaUiDesktopObserver();
+        var stopwatch = Stopwatch.StartNew();
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await observer.ObserveWindowAsync(bogusHandle, new ObservationBudget()));
+        stopwatch.Stop();
+
+        Assert.Equal(SightlineErrorCode.WindowNotFound.ToString(), exception.Message);
+        Assert.True(
+            stopwatch.Elapsed < TimeSpan.FromSeconds(10),
+            $"Bogus-handle observation took {stopwatch.Elapsed}; expected a fast failure.");
+    }
+
+    [Fact]
+    public async Task ObserveWindow_destroyed_handle_fails_fast_with_window_not_found()
+    {
+        // Create then destroy a throwaway window in this process. If the
+        // test session cannot create one (or the OS immediately reuses
+        // the handle), there is nothing to prove here, matching the
+        // precondition-guarded style of the pid tests above.
+        const uint wsPopup = 0x80000000;
+        var hwnd = CreateWindowExW(
+            0, "STATIC", null, wsPopup, 0, 0, 0, 0, nint.Zero, nint.Zero, nint.Zero, nint.Zero);
+        if (hwnd == 0)
+            return;
+
+        try
+        {
+            if (!IsWindow(hwnd))
+                return;
+
+            var handle = hwnd.ToInt64();
+            DestroyWindow(hwnd);
+            hwnd = 0;
+
+            if (IsWindow((nint)handle))
+                return;
+
+            var observer = new FlaUiDesktopObserver();
+            var stopwatch = Stopwatch.StartNew();
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await observer.ObserveWindowAsync(handle, new ObservationBudget()));
+            stopwatch.Stop();
+
+            Assert.Equal(SightlineErrorCode.WindowNotFound.ToString(), exception.Message);
+            Assert.True(
+                stopwatch.Elapsed < TimeSpan.FromSeconds(10),
+                $"Destroyed-handle observation took {stopwatch.Elapsed}; expected a fast failure.");
+        }
+        finally
+        {
+            if (hwnd != 0)
+                DestroyWindow(hwnd);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindow(nint hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateWindowExW(
+        uint dwExStyle,
+        string lpClassName,
+        string? lpWindowName,
+        uint dwStyle,
+        int x,
+        int y,
+        int nWidth,
+        int nHeight,
+        nint hWndParent,
+        nint hMenu,
+        nint hInstance,
+        nint lpParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyWindow(nint hWnd);
 
     private static bool TestHostIsWindowless()
     {
