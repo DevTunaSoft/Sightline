@@ -4,6 +4,7 @@ import { runBrowserAcceptanceSelfTest } from './browser-self-test.js';
 import { runLocalAIBrowserSelfTest } from './local-ai-self-test.js';
 import { runYahooReadinessCheck } from './yahoo-readiness.js';
 import { saveTaskCheckpoint, loadTaskCheckpoint, clearTaskCheckpoint } from './task-checkpoint.js';
+import { loadPanelSettings, savePanelSettings } from './panel-settings.js';
 import { createIpCollector } from './collect-core.js';
 
 const byId = id => document.getElementById(id);
@@ -152,6 +153,22 @@ async function observePage() {
   } finally {
     if (!state.running && ui.tag.textContent !== 'ERROR') ui.tag.textContent = 'READY';
   }
+}
+
+function persistPanelSettings(patch) {
+  // savePanelSettings never rejects (resolves null when the write
+  // fails); a failed preference write must never break the panel
+  // or a task run, so it is only noted in the progress log.
+  void savePanelSettings(patch, chrome).then(saved => {
+    if (!saved) addProgress('Settings', 'Panel settings could not be saved in this browser.');
+  });
+}
+
+async function restorePanelSettings() {
+  const settings = await loadPanelSettings(chrome);
+  ui.mode.value = settings.mode;
+  if (ui.debuggerClicks) ui.debuggerClicks.checked = settings.useDebuggerClicks === true;
+  if ([...ui.model.options].some(option => option.value === settings.model)) ui.model.value = settings.model;
 }
 
 async function restoreInterruptedTask() {
@@ -418,6 +435,15 @@ ui.taskCancel.addEventListener('click', cancelTask);
 ui.report.addEventListener('click', exportAgentReport);
 ui.confirm.addEventListener('click', () => resolveConfirmation(true));
 ui.cancel.addEventListener('click', () => resolveConfirmation(false));
+ui.mode.addEventListener('change', () => persistPanelSettings({ mode: ui.mode.value }));
+if (ui.debuggerClicks) ui.debuggerClicks.addEventListener('change', () => persistPanelSettings({ useDebuggerClicks: ui.debuggerClicks.checked === true }));
 window.addEventListener('pagehide', pauseTask);
 sync();
-void restoreInterruptedTask();
+// Panel preferences restore first; an interrupted-task checkpoint
+// applied afterwards still wins for this session (programmatic value
+// sets fire no change event, so the stored preference is untouched).
+// Settings load never throws, but finally keeps checkpoint restore
+// unconditional.
+void (async () => {
+  try { await restorePanelSettings(); } finally { await restoreInterruptedTask(); }
+})();

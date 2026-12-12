@@ -2,6 +2,7 @@ import {
   DEFAULT_MODEL, appendObservation, frameDifference, pixelsFingerprint, toMarkdown
 } from './vision-core.js';
 import { analyzeFrame, loadVisionModels } from './client.js';
+import { loadPanelSettings, savePanelSettings } from './panel-settings.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = Object.fromEntries([
@@ -281,6 +282,12 @@ function exportData(extension) {
   status('Observation notes exported to a local file.');
 }
 
+async function restorePanelSettings() {
+  const settings = await loadPanelSettings(chrome);
+  state.model = settings.model;
+  if ([...ui.modelSelect.options].some((option) => option.value === settings.model)) ui.modelSelect.value = settings.model;
+}
+
 async function refreshModels() {
   ui.connection.textContent = 'Checking AI';
   ui.connection.classList.add('offline');
@@ -326,7 +333,16 @@ ui.question.addEventListener('keydown', (e) => {
 });
 ui.autoToggle.addEventListener('change', syncAutoMode);
 ui.cadence.addEventListener('change', () => { if (ui.autoToggle.checked) syncAutoMode(); });
-ui.modelSelect.addEventListener('change', () => { state.model = ui.modelSelect.value; });
+ui.modelSelect.addEventListener('change', () => {
+  state.model = ui.modelSelect.value;
+  // Persist user selections only: refreshModels() may transiently fall
+  // back when a stored model is not installed, and must not overwrite
+  // the stored preference with that fallback. A failed write resolves
+  // null (never rejects) and is only noted; panel use continues.
+  void savePanelSettings({ model: state.model }, chrome).then(saved => {
+    if (!saved) status('Panel settings could not be saved in this browser.', true);
+  });
+});
 ui.refreshModels.addEventListener('click', () => void refreshModels());
 ui.clearBtn.addEventListener('click', () => {
   state.observations = [];
@@ -341,4 +357,8 @@ ui.exportBtn.addEventListener('click', () => exportData('md'));
 ui.exportJsonBtn.addEventListener('click', () => exportData('json'));
 window.addEventListener('pagehide', resetSource);
 syncControls();
-void refreshModels();
+// Restore the persisted model before refreshing so refreshModels()
+// keeps it when installed (and otherwise falls back exactly as before).
+void (async () => {
+  try { await restorePanelSettings(); } finally { void refreshModels(); }
+})();
