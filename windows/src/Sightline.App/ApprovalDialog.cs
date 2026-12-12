@@ -221,7 +221,17 @@ internal sealed class ApprovalDialog : Window
             _live.Text = "Approved. Executing once…";
             try
             {
-                Receipt = await _session.Actions.ExecuteAsync(_snapshot, _action);
+                // Run the UIA work on a threadpool (MTA) thread: calling FlaUI
+                // synchronously on this modal WPF STA thread deadlocked in
+                // live acceptance (dialog open indefinitely, journal never
+                // created), while the same executor from a console MTA thread
+                // passes repeatedly. The HasPending check and Arm above stay
+                // on the UI thread (pure managed hashing, no UIA); this await
+                // resumes on the UI thread for Receipt/DialogResult updates.
+                // Session use remains strictly sequential: the dialog is modal
+                // and _executing blocks re-entry, so no other session
+                // operation can start while execution is in flight.
+                Receipt = await Task.Run(() => _session.Actions.ExecuteAsync(_snapshot, _action).AsTask());
             }
             catch (Exception ex)
             {

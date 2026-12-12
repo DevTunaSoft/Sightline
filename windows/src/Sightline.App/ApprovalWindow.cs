@@ -369,9 +369,18 @@ internal sealed class ApprovalWindow : Window
         }
 
         _observeButton.IsEnabled = false;
+        // Sequential session use: Review (and thus execution) must not start
+        // while an observation is in flight on the threadpool. The finally
+        // block re-enables via UpdateSummary once the await completes.
+        _reviewButton.IsEnabled = false;
         try
         {
-            var snapshot = await _session.Observer.ObserveAsync(window.ProcessId, new ObservationBudget());
+            // UIA runs off the UI thread via Task.Run (threadpool MTA avoids
+            // STA/modal COM marshaling deadlocks live-verified in the dialog);
+            // the await captures UI context, so all UI updates below resume
+            // on the UI thread. Journal reads stay on the UI thread (fast
+            // bounded file IO, no UIA).
+            var snapshot = await Task.Run(() => _session.Observer.ObserveAsync(window.ProcessId, new ObservationBudget()).AsTask());
             _snapshot = snapshot;
             _processDescriptionCache = null;
             _elementsList.Items.Clear();
@@ -791,9 +800,14 @@ internal sealed class ApprovalWindow : Window
             return;
 
         _reobservePendingButton.IsEnabled = false;
+        _observeButton.IsEnabled = false;
+        _reviewButton.IsEnabled = false;
         try
         {
-            var snapshot = await _session.Observer.ObserveAsync(pending.ProcessId, new ObservationBudget());
+            // Same off-thread UIA pattern as OnObserveClick; sequential
+            // session use is preserved by the disabled buttons above and the
+            // finally block (await completion before anything re-enables).
+            var snapshot = await Task.Run(() => _session.Observer.ObserveAsync(pending.ProcessId, new ObservationBudget()).AsTask());
             string comparison;
             if (_beforeUnknownSnapshot is { } before)
             {
@@ -826,6 +840,8 @@ internal sealed class ApprovalWindow : Window
         finally
         {
             _reobservePendingButton.IsEnabled = true;
+            _observeButton.IsEnabled = true;
+            UpdateSummary();
         }
     }
 
