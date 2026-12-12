@@ -121,6 +121,10 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch Sightline"; Flags: nowai
 ;      {localappdata}\Sightline\extension). The installer cannot know that
 ;      ID: an unpacked extension's ID is derived from its staged path, and
 ;      there is no silent CRX install in v1. Do NOT invent one.
+; The "path" value is the executable alone: no arguments, wrapper or shim.
+; The host detects a browser launch itself (piped stdin with the browser's
+; origin argument; see IsNativeHostMode in Program.cs), so no
+; --native-host argument can or need be supplied through the manifest.
 ; Until both placeholders are replaced, the browsers refuse the connection
 ; and the extension client fails closed -- the honest v1 posture.
 ; ---------------------------------------------------------------------------
