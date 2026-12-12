@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Threading;
 using Sightline.App;
@@ -6,7 +7,8 @@ using Sightline.Windows;
 
 /// <summary>
 /// CLI-first entry point. Recognized flags (--native-host, --resource,
-/// --resource-session, --resource-soak, --component-resource, --observe) run
+/// --resource-session, --resource-soak, --component-resource, --observe,
+/// --windows, --observe-window) run
 /// headless exactly as before; WPF is touched only on the no-arguments,
 /// non-redirected-stdin path, which launches the local operator approval
 /// console. OutputType stays Exe (console subsystem) so probe output and
@@ -25,8 +27,14 @@ internal static class Program
     /// Everything else is not host mode: no-args with a terminal console
     /// launches the GUI, and every CLI probe flag (--resource,
     /// --resource-session, --resource-soak, --component-resource,
-    /// --observe, or any other "--..." argument) never enters host mode,
+    /// --observe, --windows, --observe-window, or any other "--..."
+    /// argument) never enters host mode,
     /// redirected or not -- probes must never be swallowed by the host.
+    /// Precedence: Main checks IsNativeHostMode FIRST, before any probe
+    /// dispatch, so a browser-origin argv shape (redirected stdin, first
+    /// arg "chrome-extension://...") stays native-host mode even if a later
+    /// token looks like a probe flag (e.g. "--windows"); a probe flag in
+    /// first position is never a browser origin and never enters host mode.
     /// </summary>
     internal static bool IsNativeHostMode(string[]? args, bool inputRedirected)
     {
@@ -38,6 +46,49 @@ internal static class Program
             return true;
         return args[0] is not null
             && args[0].StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Pure recognition for the exact "--windows" discovery dump form:
+    /// a single argument, ordinal/case-sensitive. Any extra argument is not
+    /// this mode and falls through to usage (exit 2) in Main.
+    /// </summary>
+    internal static bool IsWindowsDumpMode(string[]? args) =>
+        args is { Length: 1 } && args[0] == "--windows";
+
+    /// <summary>
+    /// Pure recognition/parsing for the exact "--observe-window &lt;hwnd&gt;"
+    /// form: exactly two arguments, the flag first, and a decimal long
+    /// greater than zero (invariant culture, no sign/whitespace -- negative,
+    /// zero, non-numeric, overflowing, missing, or extra arguments are
+    /// rejected and fall through to usage exit 2 in Main).
+    /// </summary>
+    internal static bool TryParseObserveWindowHwnd(string[]? args, out long windowHandle)
+    {
+        windowHandle = 0;
+        if (args is not { Length: 2 } || args[0] != "--observe-window")
+            return false;
+        if (!long.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+            || parsed <= 0)
+            return false;
+        windowHandle = parsed;
+        return true;
+    }
+
+    /// <summary>
+    /// One sanitized discovery-dump line. Title/class are observed-window
+    /// data, so they pass through the same single-line display hygiene as
+    /// the approval console before printing; only discovery fields are shown.
+    /// </summary>
+    internal static string FormatWindowDiscoveryLine(DesktopWindowInfo window) =>
+        $"HWND={window.Handle} PID={window.ProcessId} Class={ApprovalText.SafeSingleLine(window.ClassName, 128)} Title={ApprovalText.SafeSingleLine(window.Title, 256)}";
+
+    /// <summary>Shared snapshot printing for --observe and --observe-window.</summary>
+    private static void PrintSnapshot(SemanticSnapshot snapshot)
+    {
+        Console.WriteLine($"Snapshot {snapshot.SnapshotId}: {snapshot.Elements.Count} elements; truncated={snapshot.Truncated}");
+        foreach (var element in snapshot.Elements.Take(25))
+            Console.WriteLine($"{element.Ref} depth={element.Depth} {element.ControlType} {element.Name}");
     }
 
     // NOTE: [STAThread] on an async Main does not make the entry thread STA
@@ -228,10 +279,46 @@ internal static class Program
             return 0;
         }
 
+        if (IsWindowsDumpMode(args))
+        {
+            try
+            {
+                // Default options: bounded by WindowDiscoveryOptions defaults
+                // (MaxWindows=128, MaxTitleChars=256), so this stays fast even
+                // with many windows. Discovery fields only -- no window internals.
+                var windows = Win32WindowDiscovery.Instance.Discover();
+                Console.WriteLine($"Windows: {windows.Count}");
+                foreach (var window in windows)
+                    Console.WriteLine(FormatWindowDiscoveryLine(window));
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Window discovery failed: {ex.GetType().Name}: {ex.Message}");
+                return 1;
+            }
+        }
+
+        if (TryParseObserveWindowHwnd(args, out var windowHandle))
+        {
+            try
+            {
+                await using var session = new WindowsAutomationSession();
+                var snapshot = await session.Observer.ObserveWindowAsync(windowHandle, new ObservationBudget());
+                PrintSnapshot(snapshot);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Observation failed: {ex.GetType().Name}: {ex.Message}");
+                return 1;
+            }
+        }
+
         if (args.Length != 2 || args[0] != "--observe" || !int.TryParse(args[1], out var processId))
         {
             Console.WriteLine("Sightline Windows Foundation v0");
-            Console.WriteLine("Usage: Sightline.App [--native-host | --observe <process-id> | --resource | --resource-session | --resource-soak | --component-resource <diagnostics|window-discovery|process-inspection>]");
+            Console.WriteLine("Usage: Sightline.App [--native-host | --observe <process-id> | --observe-window <hwnd> | --windows | --resource | --resource-session | --resource-soak | --component-resource <diagnostics|window-discovery|process-inspection>]");
             Console.WriteLine("Run with no arguments to open the Windows approval console.");
             return 2;
         }
@@ -240,9 +327,7 @@ internal static class Program
         {
             await using var session = new WindowsAutomationSession();
             var snapshot = await session.Observer.ObserveAsync(processId, new ObservationBudget());
-            Console.WriteLine($"Snapshot {snapshot.SnapshotId}: {snapshot.Elements.Count} elements; truncated={snapshot.Truncated}");
-            foreach (var element in snapshot.Elements.Take(25))
-                Console.WriteLine($"{element.Ref} depth={element.Depth} {element.ControlType} {element.Name}");
+            PrintSnapshot(snapshot);
             return 0;
         }
         catch (Exception ex)
