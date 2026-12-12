@@ -17,8 +17,64 @@ const INTERACTIVE_SELECTOR = [
   '[role="textbox"]', '[role="combobox"]', '[role="menuitem"]', '[tabindex]',
 ].join(',');
 
+// aria-hidden subtrees are excluded from the accessible observation (as from
+// page text), but the ancestor check must stay bounded: inspect at most this
+// many elements (self + ancestors) per candidate and fail closed instead of
+// walking an arbitrarily deep DOM. Candidates are already limited by the
+// lazy TreeWalker node budgets, so total ancestor work stays bounded too.
+const MAX_ARIA_HIDDEN_ANCESTORS_CHECKED = 128;
+
+function isAriaHiddenElement(element) {
+  if (!element || (typeof element !== 'object' && typeof element !== 'function')) return false;
+  if (element.ariaHidden === true || element.ariaHidden === 'true') return true;
+  if (typeof element.getAttribute !== 'function') return false;
+  const value = element.getAttribute('aria-hidden');
+  return typeof value === 'string' && value.trim().toLowerCase() === 'true';
+}
+
+// Returns 'hidden', 'clear', or 'incomplete' when the bounded check cannot be
+// completed. The primary path walks parentElement/parentNode pointers; real
+// Elements always expose those. closest() is only a fallback for element-like
+// objects exposing no parent pointers to walk, never to bypass the depth cap
+// on a real ancestor chain.
+function ariaHiddenState(element) {
+  if (!element || (typeof element !== 'object' && typeof element !== 'function'))
+    return 'clear';
+  let current = element;
+  let parentInfoMissing = false;
+  for (let checked = 0; current; checked += 1) {
+    if (checked >= MAX_ARIA_HIDDEN_ANCESTORS_CHECKED) return 'incomplete';
+    let hidden;
+    try { hidden = isAriaHiddenElement(current); } catch { return 'incomplete'; }
+    if (hidden) return 'hidden';
+    let parent = null;
+    try {
+      const hasParentElement = 'parentElement' in current;
+      const hasParentNode = 'parentNode' in current;
+      if (!hasParentElement && !hasParentNode) parentInfoMissing = true;
+      parent = hasParentElement ? current.parentElement : null;
+      if (!parent && hasParentNode) {
+        const parentNode = current.parentNode;
+        parent = parentNode && (parentNode.nodeType === 1 || parentNode.nodeType === undefined)
+          ? parentNode : null;
+      }
+    } catch { return 'incomplete'; }
+    current = parent && (typeof parent === 'object' || typeof parent === 'function') ? parent : null;
+  }
+  if (parentInfoMissing) {
+    try {
+      if (typeof element.closest === 'function')
+        return element.closest('[aria-hidden="true"]') ? 'hidden' : 'clear';
+    } catch { return 'incomplete'; }
+  }
+  return 'clear';
+}
+
 export function isVisible(element) {
   if (!element || element.nodeType !== 1) return false;
+  // aria-hidden on the element or an ancestor is not an observable/actionable
+  // control; an ancestor check that cannot complete in bounds also fails closed.
+  if (ariaHiddenState(element) !== 'clear') return false;
   const view = element.ownerDocument?.defaultView;
   const style = view?.getComputedStyle?.(element);
   if (style) {
@@ -84,8 +140,14 @@ export function visitInteractiveNodes(doc, selector, budget, visit) {
   return walkDocumentElements(doc, budget, node => {
     const possiblyInteractive = INTERACTIVE_TAGS.has(node.tagName) ||
       node.hasAttribute?.('role') || node.hasAttribute?.('tabindex');
-    if (possiblyInteractive && node.matches?.(selector))
+    if (possiblyInteractive && node.matches?.(selector)) {
+      const ariaState = ariaHiddenState(node);
+      // Incomplete ancestor check: return false so the shared walker reports
+      // truncation and the snapshot fails closed. Hidden: skip only this node.
+      if (ariaState === 'incomplete') return false;
+      if (ariaState === 'hidden') return true;
       return visit(node);
+    }
     return true;
   });
 }
@@ -97,7 +159,7 @@ export function collectFrameContexts(
     doc: rootDocument, path: 'top', depth: 0,
     origin: safeOrigin(rootDocument.location?.href || location.href),
   }];
-  const inventory = { total: 0, sameOrigin: 0, opaque: 0, skippedDepth: 0, origins: [] };
+  const inventory = { total: 0, sameOrigin: 0, opaque: 0, skippedDepth: 0, skippedInvisible: 0, origins: [] };
   const originSet = new Set();
   const frameLimit = Number.isFinite(maxFrames)
     ? Math.max(0, Math.min(20, Math.floor(maxFrames))) : 20;
@@ -133,8 +195,15 @@ export function collectFrameContexts(
         return true;
       }
       inventory.sameOrigin += 1;
-      if (context.depth >= depthLimit || !isVisible(node)) {
-        if (context.depth >= maxDepth) inventory.skippedDepth += 1;
+      // A skipped same-origin frame is unobserved coverage: depth skips and
+      // invisibility skips alike mark the inventory incomplete (via
+      // incompleteFrameInventory -> snapshot.truncated) so consequential
+      // actions fail closed, while scanning of sibling frames continues.
+      const depthExceeded = context.depth >= depthLimit;
+      const frameVisible = isVisible(node);
+      if (depthExceeded || !frameVisible) {
+        if (depthExceeded) inventory.skippedDepth += 1;
+        if (!frameVisible) inventory.skippedInvisible += 1;
         return true;
       }
       contexts.push({

@@ -99,6 +99,59 @@ test('same-origin embedded control carries a bounded frame identity', () => {
   assert.equal(snapshot.elements[0].frame.origin, 'https://example.com');
 });
 
+test('snapshot does not discover aria-hidden controls or descendants of aria-hidden containers', () => {
+  const hiddenSelf = {
+    tagName: 'BUTTON', innerText: 'Hidden self', textContent: 'Hidden self',
+    getAttribute: key => key === 'aria-hidden' ? 'true' : null,
+  };
+  const container = {
+    tagName: 'DIV', parentElement: null,
+    getAttribute: key => key === 'aria-hidden' ? 'true' : null,
+  };
+  const hiddenDescendant = {
+    tagName: 'BUTTON', innerText: 'Hidden descendant', textContent: 'Hidden descendant',
+    parentElement: container,
+  };
+  const visibleSibling = {
+    tagName: 'BUTTON', innerText: 'Visible sibling', textContent: 'Visible sibling',
+  };
+  const doc = fakeDocument('https://example.com/', [hiddenSelf, hiddenDescendant, visibleSibling]);
+  const snapshot = withPage(doc, () => buildPageSnapshot());
+  assert.equal(snapshot.truncated, false);
+  assert.equal(snapshot.elements.length, 1);
+  assert.equal(snapshot.elements[0].name, 'Visible sibling');
+});
+
+test('snapshot is truncated when a same-origin iframe is invisible and therefore unobserved', () => {
+  const inner = fakeDocument('https://example.com/inner', [button()]);
+  const outer = fakeDocument('https://example.com/', [{
+    tagName: 'IFRAME', contentDocument: inner,
+    getAttribute: key => key === 'src' ? '/inner' : null,
+    getBoundingClientRect: () => ({ x: 0, y: 0, width: 0, height: 0 }),
+  }]);
+  const snapshot = withPage(outer, () => buildPageSnapshot());
+  assert.equal(snapshot.truncated, true);
+  assert.equal(snapshot.frames.total, 1);
+  assert.equal(snapshot.frames.sameOrigin, 1);
+  assert.equal(snapshot.frames.skippedInvisible, 1);
+  assert.equal(snapshot.elements.length, 0);
+});
+
+test('visible same-origin iframe is reported without visibility truncation', () => {
+  const inner = fakeDocument('https://example.com/inner', [button()]);
+  const outer = fakeDocument('https://example.com/', [{
+    tagName: 'IFRAME', contentDocument: inner,
+    getAttribute: key => key === 'src' ? '/inner' : null,
+  }]);
+  const snapshot = withPage(outer, () => buildPageSnapshot());
+  assert.equal(snapshot.truncated, false);
+  assert.equal(snapshot.frames.total, 1);
+  assert.equal(snapshot.frames.sameOrigin, 1);
+  assert.equal(snapshot.frames.skippedInvisible, 0);
+  assert.equal(snapshot.elements.length, 1);
+  assert.equal(snapshot.elements[0].frame.path, 'top/f1');
+});
+
 function fakeText(value) {
   return {
     nodeValue: value,

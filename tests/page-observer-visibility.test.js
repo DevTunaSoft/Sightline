@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isVisible, visitInteractiveNodes, collectFrameContexts } from '../extension/page-observer.js';
+import { incompleteFrameInventory } from '../extension/page-observer-core.js';
 
 function element(style, rect = { width: 20, height: 10 }) {
   return {
@@ -14,6 +15,35 @@ test('empty or absent computed opacity does not hide visible controls', () => {
   for (const opacity of ['', ' ', undefined, null]) {
     assert.equal(isVisible(element({ display: 'block', visibility: 'visible', opacity })), true);
   }
+});
+
+test('aria-hidden elements and descendants of aria-hidden containers are not visible controls', () => {
+  const style = { display: 'block', visibility: 'visible', opacity: '1' };
+  const selfHidden = {
+    ...element(style),
+    getAttribute: key => key === 'aria-hidden' ? 'true' : null,
+  };
+  assert.equal(isVisible(selfHidden), false);
+  assert.equal(isVisible({
+    ...element(style),
+    getAttribute: key => key === 'aria-hidden' ? 'false' : null,
+  }), true);
+  const container = {
+    tagName: 'DIV', nodeType: 1, parentElement: null,
+    getAttribute: key => key === 'aria-hidden' ? 'true' : null,
+  };
+  const descendant = {
+    ...element(style), getAttribute: () => null, parentElement: container,
+  };
+  assert.equal(isVisible(descendant), false);
+  assert.equal(isVisible({
+    ...element(style), getAttribute: () => null, parentNode: container,
+  }), false);
+  // aria-hidden="false" on the descendant does not unhide an ancestor-hidden subtree.
+  assert.equal(isVisible({
+    ...descendant,
+    getAttribute: key => key === 'aria-hidden' ? 'false' : null,
+  }), false);
 });
 
 test('zero opacity, display none, hidden visibility and zero geometry hide controls', () => {
@@ -97,6 +127,60 @@ test('plain layout nodes bypass expensive selector checks', () => {
   assert.equal(result.visited,3);
   assert.equal(matchingCalls,2);
   assert.equal(matched,2);
+});
+
+test('interactive discovery skips aria-hidden controls but keeps visible siblings', () => {
+  const container = {
+    tagName: 'DIV', parentElement: null,
+    getAttribute: key => key === 'aria-hidden' ? 'true' : null,
+  };
+  const hiddenSelf = {
+    tagName: 'BUTTON', marker: 'hidden-self', hasAttribute: () => false,
+    getAttribute: key => key === 'aria-hidden' ? 'true' : null, matches: () => true,
+  };
+  const hiddenDescendant = {
+    tagName: 'BUTTON', marker: 'hidden-descendant', hasAttribute: () => false,
+    getAttribute: () => null, parentElement: container, matches: () => true,
+  };
+  const closestOnly = {
+    tagName: 'BUTTON', marker: 'hidden-closest', hasAttribute: () => false,
+    matches: () => true,
+    closest: selector => selector.includes('aria-hidden') ? container : null,
+  };
+  const visible = {
+    tagName: 'BUTTON', marker: 'visible', hasAttribute: () => false,
+    getAttribute: () => null, matches: () => true,
+  };
+  const nodes = [hiddenSelf, hiddenDescendant, closestOnly, visible];
+  const doc = {
+    documentElement: nodes[0],
+    defaultView: { NodeFilter: { SHOW_ELEMENT: 1 } },
+    createTreeWalker() { let index = 0; return { nextNode: () => nodes[++index] || null }; },
+  };
+  const found = [];
+  const result = visitInteractiveNodes(doc, 'button', 20, node => { found.push(node.marker); return true; });
+  assert.equal(result.truncated, false);
+  assert.equal(result.visited, 4);
+  assert.deepEqual(found, ['visible']);
+});
+
+test('aria-hidden ancestor check exceeding its depth bound fails closed as truncated', () => {
+  let ancestor = null;
+  for (let i = 0; i < 200; i += 1)
+    ancestor = { tagName: 'DIV', getAttribute: () => null, parentElement: ancestor };
+  const button = {
+    tagName: 'BUTTON', hasAttribute: () => false, getAttribute: () => null,
+    parentElement: ancestor, matches: () => true,
+  };
+  const doc = {
+    documentElement: button,
+    defaultView: { NodeFilter: { SHOW_ELEMENT: 1 } },
+    createTreeWalker: () => ({ nextNode: () => null }),
+  };
+  let found = 0;
+  const result = visitInteractiveNodes(doc, 'button', 10, () => { found += 1; return true; });
+  assert.equal(found, 0);
+  assert.equal(result.truncated, true);
 });
 
 test('lazy walker includes lowercase SVG/XHTML interactive tags', () => {
@@ -184,6 +268,53 @@ test('frame discovery enforces hard resource ceilings even with huge arguments',
   assert.equal(result.inventory.total,20);
   assert.equal(result.inventory.truncated,true);
   assert.equal(result.contexts.length,21);
+});
+
+test('invisible same-origin frame is inventoried as incomplete coverage', () => {
+  const child = frameTestDocument('https://example.com/child');
+  const invisible = {
+    tagName: 'IFRAME', contentDocument: child,
+    getBoundingClientRect: () => ({ width: 0, height: 0 }),
+  };
+  const root = frameTestDocument('https://example.com/root', [invisible]);
+  const result = collectFrameContexts(root, 20, 3, 100);
+  assert.equal(result.contexts.length, 1);
+  assert.equal(result.inventory.total, 1);
+  assert.equal(result.inventory.sameOrigin, 1);
+  assert.equal(result.inventory.opaque, 0);
+  assert.equal(result.inventory.skippedInvisible, 1);
+  assert.equal(incompleteFrameInventory(result.inventory), true);
+});
+
+test('visible same-origin frame is entered and not incomplete for visibility', () => {
+  const child = frameTestDocument('https://example.com/child');
+  const root = frameTestDocument('https://example.com/root', [
+    { tagName: 'IFRAME', contentDocument: child },
+  ]);
+  const result = collectFrameContexts(root, 20, 3, 100);
+  assert.equal(result.contexts.length, 2);
+  assert.equal(result.contexts[1].path, 'top/f1');
+  assert.equal(result.inventory.total, 1);
+  assert.equal(result.inventory.sameOrigin, 1);
+  assert.equal(result.inventory.skippedInvisible, 0);
+  assert.equal(result.inventory.skippedDepth, 0);
+  assert.equal(Boolean(result.inventory.truncated), false);
+  assert.equal(incompleteFrameInventory(result.inventory), false);
+});
+
+test('opaque frame reporting is unchanged by invisible-frame handling', () => {
+  const opaque = {
+    tagName: 'IFRAME', contentDocument: null,
+    getBoundingClientRect: () => ({ width: 0, height: 0 }),
+  };
+  const root = frameTestDocument('https://example.com/root', [opaque]);
+  const result = collectFrameContexts(root, 20, 3, 100);
+  assert.equal(result.contexts.length, 1);
+  assert.equal(result.inventory.total, 1);
+  assert.equal(result.inventory.opaque, 1);
+  assert.equal(result.inventory.sameOrigin, 0);
+  assert.equal(result.inventory.skippedInvisible, 0);
+  assert.equal(incompleteFrameInventory(result.inventory), false);
 });
 
 test('no embedded frames reports a complete frame inventory', () => {

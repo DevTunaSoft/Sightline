@@ -132,6 +132,12 @@ test('frame count and depth truncation are never represented as complete coverag
   assert.equal(incompleteFrameInventory(null),false);
 });
 
+test('invisible skipped same-origin frames are incomplete coverage', () => {
+  assert.equal(incompleteFrameInventory({truncated:false,skippedDepth:0,skippedInvisible:1}),true);
+  assert.equal(incompleteFrameInventory({truncated:false,skippedDepth:0,skippedInvisible:0}),false);
+  assert.equal(incompleteFrameInventory({truncated:false,skippedDepth:0}),false);
+});
+
 test('bounded normalization preserves Unicode whitespace and normal-length semantics', () => {
   const examples = [
     'hello   world', ' \t hello\n world \u00a0',
