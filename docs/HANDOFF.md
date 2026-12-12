@@ -4,6 +4,20 @@ The [V3 Master Engineering Handoff](handoff/SIGHTLINE_MASTER_HANDOFF_V3_2026-11-
 
 # Sightline Engineering Handoff
 
+### 2026-12-12 — First full local verification on the owner's Windows 11 PC; PR #13 merged; PR #8 closed as superseded
+
+**Environment (this machine, first Sightline run here):** Windows 11 build 22631, 16 GB RAM, 12 logical CPUs, Edge 158.0.4370.61; Chrome and Ollama absent at start. Git/gh were already installed (gh authenticated as DevTunaSoft, `repo` scope). Installed .NET SDK 8.0.428 via winget. Node: winget MSI for Node 22 failed with exit 1603 (elevation), so portable Node v22.24.0 was used from `%TEMP%\opencode\node22` (not committed). Repo cloned fresh to `Sightline/` on `develop`; reconciled live: `develop=3c0fa8b` (CI run 45068628093 success), `main=edc55d2`, open PRs #8/#13, open issues #1–#5/#9.
+
+**Baseline on `develop` 3c0fa8b — all executed here:** `npm run check` **PASS 322/322, 0 fail, exit 0** (Node 22.24.0). `tools/test-windows.ps1` **PASS**: restore/build (0 warnings), Core **65/65**, Windows safety **34/34**, resource probe PASS (working set 19,050,496 B, private 7,008,256 B, handles 180, threads 8). With `-Interactive`: **PASS** — "observed 15 bounded elements and verified SetValue -> Invoke -> result readback." Evidence: `.artifacts/windows-foundation/summary.json` (local, gitignored).
+
+**PR #8 (`feature/windows-process-inspection-v0`, was OPEN/CONFLICTING, windows-foundation FAIL on the strict handle test):** equivalence diffed file-by-file against `develop` — `ProcessInspection.cs` byte-identical; `WindowsProcessInspector.cs` on develop is PR #8 plus the self-process handle fix (`855618a`); `ProcessInspectionTests.cs` is PR #8 plus GC-settling and hosted-runner tolerance (`65249a9`, delta bound −5..5); `WindowsAutomationSession.cs` on develop is a superset (approval + journal wiring PR #8 lacked, G-09 hazard). **Closed PR #8 as superseded on 2026-12-12; deliberately not merged.**
+
+**PR #13 (component resource probes, was draft):** merged current `develop` into the branch (clean, `a589d82`), then on this machine `test-windows.ps1 -Interactive` **PASS** (65/65, 34/34, interactive PASS) and all three `--component-resource` probes exit 0 with sane bounded results: diagnostics retained handles 0/threads 0 (200,040 B allocated over 1,024 ops); window-discovery +1 handle/0 threads; process-inspection +2 handles/0 threads (process-wide indicative snapshots — see `docs/WINDOWS_COMPONENT_PROFILING.md`). Exact-SHA CI run **48933556403 PASS** (validate, windows-foundation incl. new component JSON steps, package-extension). Marked ready and **merged → `2bcd63d`**.
+
+**Not yet verified at this checkpoint:** Edge installed-browser self-test on this machine was running at write time (isolated Edge profile, test-copy manifest only adding the localhost fixture host permission; repository manifest unchanged) — result to be appended as a follow-up entry, do not treat as PASS yet. Local Ollama acceptance (#4), live Yahoo (#5), X-01 debugger-click outcome check, and the production Windows approval GUI remain outstanding. Subagent lanes were attempted and failed immediately with "Free usage limit reached" in this workspace; work continued single-lane.
+
+**Next (in order):** (1) record Edge self-test result; (2) install Ollama + small vision model and run `tools/ollama-acceptance.mjs` (#4); (3) X-01 outcome verification for debugger clicks; (4) production approval/reconciliation UI. Recovery: `git pull` on `develop`, then `npm run check` (Node 22) and `powershell -File tools\test-windows.ps1 -Interactive`.
+
 ### 2026-11-11 — Linked-label-only secret protection, bounded and action-time rechecked
 
 **Remaining gap from prior checkpoint:** text-entry controls whose only credential hint was the text of an external `<label>` or `aria-labelledby` target could be missed by attribute-only checks. This was not a completed security feature despite independent metadata hardening. The current `develop` baseline, open issue #9, observer and adapter modules were reconciled before coding; no parallel branch, extra PR or external dependency.
