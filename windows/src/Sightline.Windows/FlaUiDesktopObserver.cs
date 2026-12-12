@@ -1,5 +1,6 @@
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
+using FlaUI.UIA3;
 using Sightline.Core;
 
 namespace Sightline.Windows;
@@ -27,7 +28,7 @@ public sealed class FlaUiDesktopObserver : IDesktopObserver
 
     public ElementLeaseRegistry<WindowsElementLocator> Leases => _leases;
 
-    public ValueTask<SemanticSnapshot> ObserveAsync(
+    public async ValueTask<SemanticSnapshot> ObserveAsync(
         int processId,
         ObservationBudget budget,
         CancellationToken cancellationToken = default)
@@ -47,82 +48,184 @@ public sealed class FlaUiDesktopObserver : IDesktopObserver
 
         try
         {
-            using var application = Application.Attach(processId);
-            using var automation = FlaUiAutomationFactory.Create(_runtimeOptions);
-            var window = application.GetMainWindow(automation);
-            if (window is null)
+            // Fast-fail windowless targets before any FlaUI attach: Attach /
+            // GetMainWindow can block indefinitely on a process with no main
+            // window (e.g. a windowless CalculatorApp/forwarder stub), while
+            // GetProcessById answers immediately. A handle of 0 is a healthy
+            // WindowNotFound (mirrors the null-window path in the worker);
+            // callers polling readiness may retry once a window appears.
+            // A dead pid throws ArgumentException here, as Attach did before,
+            // and is handled by the generic catch below.
+            using (var target = System.Diagnostics.Process.GetProcessById(processId))
             {
-                _circuitBreaker.RecordSuccess(processId);
-                Record(processId, started, "FAIL", SightlineErrorCode.WindowNotFound, null);
-                throw new InvalidOperationException(SightlineErrorCode.WindowNotFound.ToString());
-            }
-
-            var walker = automation.TreeWalkerFactory.GetControlViewWalker();
-            IEnumerable<AutomationElement> Children(AutomationElement parent)
-            {
-                var child = walker.GetFirstChild(parent);
-                while (child is not null)
+                if (target.MainWindowHandle == 0)
                 {
-                    yield return child;
-                    child = walker.GetNextSibling(child);
+                    _circuitBreaker.RecordSuccess(processId);
+                    Record(processId, started, "FAIL", SightlineErrorCode.WindowNotFound, "no-main-window");
+                    throw new InvalidOperationException(SightlineErrorCode.WindowNotFound.ToString());
                 }
             }
 
-            var nodes = new BoundedTraversal<AutomationElement>().Walk(
-                window,
-                Children,
-                effectiveBudget,
-                cancellationToken,
-                out var truncated,
-                out var reason);
-
-            var handle = window.Properties.NativeWindowHandle.ValueOrDefault;
-            var snapshotId = $"ws:{processId}:{Interlocked.Increment(ref _snapshotSequence)}";
-            _leases.BeginSnapshot(snapshotId, processId, handle);
-
-            var elements = new List<SemanticElement>(nodes.Count);
-            foreach (var (node, depth) in nodes)
+            // Attach watchdog: ObservationBudget bounds only traversal after a
+            // window exists, so a hung UIA provider inside Attach/GetMainWindow
+            // could block the caller indefinitely. Run ALL FlaUI work (attach,
+            // window acquisition, traversal, disposal) on one Task.Run worker
+            // thread so no FlaUI/COM object crosses back to the caller thread
+            // or apartment (callers are the GUI STA thread and the console MTA
+            // main thread; threadpool threads are MTA like the proven console
+            // path). Only the managed SemanticSnapshot crosses back. The
+            // supervisor below waits only for the attach phase; traversal
+            // keeps its existing budget/cancellation semantics.
+            var attachPhaseDone = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var abandoned = 0;
+            var worker = Task.Run<SemanticSnapshot?>(() =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var name = Safe(() => node.Name);
-                var automationId = Safe(() => node.AutomationId);
-                var controlType = Safe(() => node.ControlType.ToString()) ?? "Unknown";
-                // A provider refusing IsPassword metadata is treated as sensitive.
-                var isPassword = Safe(() => node.Properties.IsPassword.Value, true);
-                var sensitive = SensitiveControlPolicy.IsSensitive(isPassword, name, automationId);
-                if (sensitive)
+                Application? application = null;
+                UIA3Automation? automation = null;
+                try
                 {
-                    name = null;
-                    automationId = null;
-                }
-                var elementRef = _leases.Register(new WindowsElementLocator(automationId, name, controlType, sensitive));
+                    application = Application.Attach(processId);
+                    automation = FlaUiAutomationFactory.Create(_runtimeOptions);
+                    var window = application.GetMainWindow(automation);
+                    attachPhaseDone.TrySetResult();
+                    if (Volatile.Read(ref abandoned) != 0)
+                        return null;
+                    if (window is null)
+                    {
+                        _circuitBreaker.RecordSuccess(processId);
+                        Record(processId, started, "FAIL", SightlineErrorCode.WindowNotFound, null);
+                        throw new InvalidOperationException(SightlineErrorCode.WindowNotFound.ToString());
+                    }
 
-                elements.Add(new SemanticElement(
-                    Ref: elementRef,
-                    Name: name,
-                    AutomationId: automationId,
-                    ControlType: controlType,
-                    IsEnabled: Safe(() => node.IsEnabled, false),
-                    Depth: depth));
+                    var walker = automation.TreeWalkerFactory.GetControlViewWalker();
+                    IEnumerable<AutomationElement> Children(AutomationElement parent)
+                    {
+                        var child = walker.GetFirstChild(parent);
+                        while (child is not null)
+                        {
+                            yield return child;
+                            child = walker.GetNextSibling(child);
+                        }
+                    }
+
+                    var nodes = new BoundedTraversal<AutomationElement>().Walk(
+                        window,
+                        Children,
+                        effectiveBudget,
+                        cancellationToken,
+                        out var truncated,
+                        out var reason);
+
+                    if (Volatile.Read(ref abandoned) != 0)
+                        return null;
+
+                    var handle = window.Properties.NativeWindowHandle.ValueOrDefault;
+                    var snapshotId = $"ws:{processId}:{Interlocked.Increment(ref _snapshotSequence)}";
+                    _leases.BeginSnapshot(snapshotId, processId, handle);
+
+                    var elements = new List<SemanticElement>(nodes.Count);
+                    foreach (var (node, depth) in nodes)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var name = Safe(() => node.Name);
+                        var automationId = Safe(() => node.AutomationId);
+                        var controlType = Safe(() => node.ControlType.ToString()) ?? "Unknown";
+                        // A provider refusing IsPassword metadata is treated as sensitive.
+                        var isPassword = Safe(() => node.Properties.IsPassword.Value, true);
+                        var sensitive = SensitiveControlPolicy.IsSensitive(isPassword, name, automationId);
+                        if (sensitive)
+                        {
+                            name = null;
+                            automationId = null;
+                        }
+                        var elementRef = _leases.Register(new WindowsElementLocator(automationId, name, controlType, sensitive));
+
+                        elements.Add(new SemanticElement(
+                            Ref: elementRef,
+                            Name: name,
+                            AutomationId: automationId,
+                            ControlType: controlType,
+                            IsEnabled: Safe(() => node.IsEnabled, false),
+                            Depth: depth));
+                    }
+
+                    var snapshot = new SemanticSnapshot(
+                        SnapshotId: snapshotId,
+                        ProcessId: processId,
+                        WindowHandle: handle,
+                        CapturedAt: DateTimeOffset.UtcNow,
+                        Elements: elements,
+                        Truncated: truncated,
+                        TruncationReason: reason);
+
+                    _circuitBreaker.RecordSuccess(processId);
+                    Record(processId, started, "PASS", null, $"elements={elements.Count};truncated={truncated}");
+                    return snapshot;
+                }
+                catch
+                {
+                    // Signal faults during attach too, so the supervisor
+                    // rethrows the real error instead of waiting out the
+                    // attach timeout.
+                    attachPhaseDone.TrySetResult();
+                    throw;
+                }
+                finally
+                {
+                    // Disposal stays on this worker thread (the thread that
+                    // attached), including on the abandoned path below.
+                    automation?.Dispose();
+                    application?.Dispose();
+                }
+            });
+
+            try
+            {
+                await attachPhaseDone.Task
+                    .WaitAsync(_runtimeOptions.EffectiveAttachTimeout, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // Fail closed without touching the FlaUI Application from this
+                // thread: attach may still be blocked on the worker. Abandon
+                // that thread instead (one threadpool thread per timed-out
+                // attach, limited by the circuit breaker below and reclaimed
+                // at process exit); when/if attach unblocks, the worker sees
+                // `abandoned`, disposes its own objects on its own thread, and
+                // returns no snapshot and touches no leases. Its eventual
+                // result/exception is discarded.
+                Volatile.Write(ref abandoned, 1);
+                ObserveAbandonedWorker(worker);
+                _circuitBreaker.RecordFailure(processId);
+                Record(processId, started, "FAIL", SightlineErrorCode.UiaUnavailable, "attach-timeout");
+                throw new AttachTimeoutException(
+                    $"{SightlineErrorCode.UiaUnavailable}: attach timed out.");
+            }
+            catch (OperationCanceledException)
+            {
+                Volatile.Write(ref abandoned, 1);
+                ObserveAbandonedWorker(worker);
+                throw;
             }
 
-            var snapshot = new SemanticSnapshot(
-                SnapshotId: snapshotId,
-                ProcessId: processId,
-                WindowHandle: handle,
-                CapturedAt: DateTimeOffset.UtcNow,
-                Elements: elements,
-                Truncated: truncated,
-                TruncationReason: reason);
-
-            _circuitBreaker.RecordSuccess(processId);
-            Record(processId, started, "PASS", null, $"elements={elements.Count};truncated={truncated}");
-            return ValueTask.FromResult(snapshot);
+            var snapshot = await worker.ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (snapshot is null)
+                throw new InvalidOperationException(SightlineErrorCode.UiaUnavailable.ToString());
+            return snapshot;
         }
         catch (OperationCanceledException)
         {
             _circuitBreaker.RecordNeutral(processId);
             Record(processId, started, "CANCELLED", SightlineErrorCode.UserInterrupted, null);
+            throw;
+        }
+        catch (AttachTimeoutException)
+        {
+            // Circuit failure and FAIL diagnostic were already recorded by
+            // the watchdog branch above; do not record them twice.
             throw;
         }
         catch (InvalidOperationException ex) when (
@@ -137,6 +240,17 @@ public sealed class FlaUiDesktopObserver : IDesktopObserver
             throw;
         }
     }
+
+    private static void ObserveAbandonedWorker(Task worker) =>
+        _ = worker.ContinueWith(
+            static completed => { _ = completed.Exception; },
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
+
+    // Distinct from provider TimeoutExceptions (which take the generic
+    // failure path): only the attach watchdog throws this, after recording.
+    private sealed class AttachTimeoutException(string message) : TimeoutException(message);
 
     private void Record(
         int processId,
