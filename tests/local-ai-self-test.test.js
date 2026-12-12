@@ -11,7 +11,7 @@ test('browser-origin local AI self-test validates tags, vision capability, and i
     if(url.endsWith('/api/chat')) {
       const payload=JSON.parse(options.body);
       assert.equal(payload.model,'gemma3:4b');
-      assert.ok(payload.messages[0].images[0].length>20);
+      assert.equal(payload.messages[0].images[0],'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
       return new Response(JSON.stringify({message:{content:'image processed'}}),{status:200});
     }
     throw new Error('unexpected endpoint');

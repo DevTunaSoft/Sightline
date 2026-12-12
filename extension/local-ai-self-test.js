@@ -1,6 +1,8 @@
 import { LOCAL_API } from './vision-core.js';
 
-const TINY_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR4nGP8z8DAwMDAxMDAwMAAAAwAAf8CBYkAAAAASUVORK5CYII=';
+// 1x1 RGBA PNG proven against live Ollama (tools/ollama-acceptance.mjs). The
+// previous 2x2 RGB PNG was rejected by SmolVLM2 with "Failed to load image".
+const TINY_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const MODEL_PATTERN = /^[A-Za-z0-9._:/-]{1,110}$/;
 const CLOUD_TAG = /(?:-cloud|:cloud|\.cloud)(?:$|[-:._])/i;
 
