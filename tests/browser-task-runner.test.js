@@ -132,7 +132,7 @@ test('NO_VERIFIED_EFFECT terminates task even when low-level click receipt was o
 });
 
 
-test('Yahoo confirmation receipt includes site-specific verification evidence', async () => {
+test('Yahoo confirmed Trash with inconclusive site verification (verified:null) ends NO_VERIFIED_EFFECT despite ok click receipt', async () => {
   let confirmed=false, plannerCalls=0;
   const before={snapshotId:'ys1',url:'https://mail.yahoo.com/d/search',visibleText:'12 search results',elements:[
     {ref:'@e1',role:'button',name:'Move selected messages to Trash',sensitive:false},
@@ -572,4 +572,93 @@ test('site-specific failed or inconclusive verification cannot be called success
     {ok:true});
   assert.deepEqual(verifyBrowserReceipt({ok:false,code:'ACTION_BLOCKED'}),
     {ok:false,code:'ACTION_BLOCKED'});
+});
+
+// F5 runner seams.
+test('stale confirmed Yahoo Trash replanned onto folders select-all is refused without re-offered confirmation', async () => {
+  let executeCount=0, plannerCalls=0, confirmCalls=0;
+  const before={snapshotId:'ys1',url:'https://mail.yahoo.com/d/search',visibleText:'Showing 1-12 of 12',elements:[
+    {ref:'@e0',role:'textbox',name:'Search mail',sensitive:false},
+    {ref:'@e1',role:'button',name:'Move selected messages to Trash',sensitive:false},
+  ]};
+  const replanned={snapshotId:'ys2',url:'https://mail.yahoo.com/d/folders/1',visibleText:'Inbox 500 messages',elements:[
+    {ref:'@e2',role:'checkbox',name:'Select all messages',state:{checked:true},sensitive:false},
+    {ref:'@e3',role:'button',name:'Move selected messages to Trash',sensitive:false},
+  ]};
+  const chromeApi={tabs:{
+    query:async()=>[{id:7,url:before.url,active:true,windowId:1}],
+    get:async()=>({id:7,url:before.url,active:true,windowId:1}),
+    sendMessage:async(_id,msg)=>{
+      if(msg.type==='SIGHTLINE_PING') return {ok:true};
+      if(msg.type==='SIGHTLINE_OBSERVE') return {ok:true,snapshot:before};
+      if(msg.type==='SIGHTLINE_EXECUTE'){
+        executeCount+=1;
+        if(executeCount===1) return {ok:false,code:'CONFIRMATION_REQUIRED',target:before.elements[1],risk:{level:'high'},confirmationKey:'k'};
+        if(executeCount===2) return {ok:false,code:'STALE_SNAPSHOT',snapshot:replanned};
+        // Replanned Trash on the folders snapshot asks for confirmation again
+        // at the page-agent seam; the runner must refuse on scope before that.
+        return {ok:false,code:'CONFIRMATION_REQUIRED',target:replanned.elements[1],risk:{level:'high'},confirmationKey:'k2'};
+      }
+    },
+  },scripting:{executeScript:async()=>{}}};
+  const fetchImpl=async()=>{
+    plannerCalls+=1;
+    const content=plannerCalls===1
+      ? '{"done":false,"action":{"action":"click","ref":"@e1"}}'
+      : '{"done":false,"action":{"action":"click","ref":"@e3"}}';
+    return new Response(JSON.stringify({message:{content}}),{status:200});
+  };
+  const result=await runBrowserTask({
+    goal:'Move selected messages to Trash',model:'gemma3:4b',chromeApi,fetchImpl,
+    confirmAction:async()=>{ confirmCalls+=1; return true; },
+    limits:{maxActions:5,maxRepeatedAction:5,maxRepeatedState:5}
+  });
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'DESTRUCTIVE_SCOPE_UNVERIFIED');
+  // Only the first (search-scoped) confirmation was offered; the replanned
+  // folders/select-all Trash was refused before confirmation was re-offered.
+  assert.equal(confirmCalls,1);
+  assert.equal(plannerCalls,2);
+  assert.equal(executeCount,3);
+  assert.equal(result.timeline.length,2);
+  assert.equal(result.timeline[1].action.ref,'@e3');
+  assert.equal(result.timeline[1].receipt.code,'DESTRUCTIVE_SCOPE_UNVERIFIED');
+  assert.match(result.timeline[1].receipt.error,/Select-all may include/);
+  assert.equal('siteVerification' in result.timeline[1].receipt,false);
+});
+
+test('cached snapshot carrying MFA textbox blocks replanning before the planner runs again', async () => {
+  let executeCount=0, plannerCalls=0;
+  const before={snapshotId:'s1',url:'https://mail.yahoo.com/d/folders/1',visibleText:'Inbox',elements:[
+    {ref:'@e1',role:'button',name:'Refresh',sensitive:false},
+  ]};
+  const mfaSnapshot={snapshotId:'s2',url:before.url,visibleText:'Inbox',elements:[
+    {ref:'@e2',role:'textbox',name:'Enter verification code',sensitive:false},
+  ]};
+  const chromeApi={tabs:{
+    query:async()=>[{id:7,url:before.url,active:true,windowId:1}],
+    get:async()=>({id:7,url:before.url,active:true,windowId:1}),
+    sendMessage:async(_id,msg)=>{
+      if(msg.type==='SIGHTLINE_PING') return {ok:true};
+      if(msg.type==='SIGHTLINE_OBSERVE') return {ok:true,snapshot:before};
+      if(msg.type==='SIGHTLINE_EXECUTE'){
+        executeCount+=1;
+        return {ok:false,code:'STALE_SNAPSHOT',snapshot:mfaSnapshot};
+      }
+    },
+  },scripting:{executeScript:async()=>{}}};
+  const fetchImpl=async()=>{
+    plannerCalls+=1;
+    return new Response(JSON.stringify({message:{content:'{"done":false,"action":{"action":"click","ref":"@e1"}}'}}),{status:200});
+  };
+  const result=await runBrowserTask({
+    goal:'Refresh the inbox',model:'gemma3:4b',chromeApi,fetchImpl,
+    limits:{maxActions:5,maxRepeatedAction:5,maxRepeatedState:5}
+  });
+  // The stale snapshot is cached and re-observed: its MFA textbox must trip
+  // MFA_REQUIRED in the cached-observe path before any further planning.
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'MFA_REQUIRED');
+  assert.equal(plannerCalls,1);
+  assert.equal(executeCount,1);
 });
