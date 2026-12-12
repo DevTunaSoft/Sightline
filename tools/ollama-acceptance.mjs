@@ -27,7 +27,7 @@ async function showModel(name) {
   return request('/api/show', {
     method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({name}),
+    body:JSON.stringify({model:name, name}),
   }, 30000);
 }
 

@@ -53,7 +53,7 @@ export async function runLocalAIBrowserSelfTest({ model } = {}, fetchImpl = fetc
     shown = await request('/api/show', {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({name:modelName}),
+      body:JSON.stringify({model:modelName, name:modelName}),
     }, fetchImpl, 30000);
   } catch (error) {
     checks.push(check('Model metadata available', false, error.message));

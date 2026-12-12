@@ -7,7 +7,7 @@ test('browser-origin local AI self-test validates tags, vision capability, and i
   const fetchImpl=async(url,options={})=>{
     calls.push(url);
     if(url.endsWith('/api/tags')) return new Response(JSON.stringify({models:[{name:'gemma3:4b'}]}),{status:200});
-    if(url.endsWith('/api/show')) return new Response(JSON.stringify({capabilities:['completion','vision']}),{status:200});
+    if(url.endsWith('/api/show')) { assert.equal(JSON.parse(options.body).model,'gemma3:4b'); return new Response(JSON.stringify({capabilities:['completion','vision']}),{status:200}); }
     if(url.endsWith('/api/chat')) {
       const payload=JSON.parse(options.body);
       assert.equal(payload.model,'gemma3:4b');

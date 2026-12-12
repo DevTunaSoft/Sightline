@@ -45,7 +45,7 @@ test('loadVisionModels selects only models reporting vision capability', async (
       return new Response(JSON.stringify({models:[{name:'gemma3:4b'},{name:'llama3.2:3b'},{name:'qwen3-vl:2b-instruct'},{name:'qwen3-vl:235b-cloud'}]}), {status:200});
     }
     const model = JSON.parse(options.body).model;
-    return new Response(JSON.stringify({capabilities: model.startsWith('llama') ? ['completion'] : ['completion','vision']}), {status:200});
+    return new Response(JSON.stringify({capabilities: model.startsWith('llama') ? ['completion'] : ['Completion','VISION']}), {status:200});
   });
   assert.deepEqual(names,['gemma3:4b','qwen3-vl:2b-instruct']);
 });

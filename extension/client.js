@@ -42,7 +42,7 @@ export async function loadVisionModels(fetchImpl = fetch, signal) {
         });
         if (!response.ok) continue;
         const metadata = await response.json();
-        if (Array.isArray(metadata.capabilities) && metadata.capabilities.includes('vision')) eligible.push(name);
+        if (Array.isArray(metadata.capabilities) && metadata.capabilities.map(c => String(c).toLowerCase()).includes('vision')) eligible.push(name);
       } catch (error) {
         if (signal?.aborted) throw error;
       }
