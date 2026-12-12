@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading;
 using Sightline.App;
 using Sightline.Core;
 using Sightline.Windows;
@@ -12,11 +13,31 @@ using Sightline.Windows;
 /// </summary>
 internal static class Program
 {
-    [STAThread]
+    // NOTE: [STAThread] on an async Main does not make the entry thread STA
+    // (verified live: WPF threw "calling thread must be STA"). The GUI branch
+    // therefore runs ApprovalHost on a dedicated STA thread spawned below.
     private static async Task<int> Main(string[] args)
     {
         if (args.Length == 0)
-            return ApprovalHost.Run();
+        {
+            var exitCode = 0;
+            Exception? failure = null;
+            var guiThread = new Thread(() =>
+            {
+                try { exitCode = ApprovalHost.Run(); }
+                catch (Exception ex) { failure = ex; }
+            })
+            { IsBackground = false, Name = "SightlineGuiSta" };
+            guiThread.SetApartmentState(ApartmentState.STA);
+            guiThread.Start();
+            guiThread.Join();
+            if (failure is not null)
+            {
+                Console.Error.WriteLine(failure);
+                return 1;
+            }
+            return exitCode;
+        }
 
         if (args.Length == 2 && args[0] == "--component-resource")
             return await ComponentResourceProbe.RunAsync(args[1]);
