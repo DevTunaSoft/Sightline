@@ -66,6 +66,24 @@ Use this register for consequential design decisions. Decisions are not implemen
 
 **Related:** SLP-011, SLP-012, SLP-013.
 
+## ADR-006 — WPF approval host in Sightline.App; journal completion-with-outcome
+
+**Status:** Accepted for slice 1; interactive GUI acceptance by the main lane pending.
+
+**Decision:** The production Windows approval + journal-reconciliation host lives in the existing `Sightline.App` project as a console-subsystem `Exe` with `UseWPF=true` and a hand-written `Main` that branches before touching WPF: `--resource`, `--resource-session`, `--resource-soak`, `--component-resource`, and `--observe` keep running headless exactly as before, and a no-arguments launch opens the operator approval console. The host constructs one `WindowsAutomationSession` wired to a concrete `OneShotDesktopActionApproval` and `FileDesktopMutationJournal`; the executor sees only interfaces, and the approval dialog's Approve handler is the only call site of `ArmAfterUserConfirmation`. The durable journal uses the fixed per-user path `%LocalAppData%\Sightline\journal\pending-mutation.txt`, provisioned (created and ACL-hardened to the current user only) by trusted App host code. `SIGHTLINE_JOURNAL_DIR` is a test seam only: it must be fully qualified, still gets create+ACL provisioning, and skips fixed-root validation.
+
+**Journal completion semantics:** `TryCompleteWithOutcome` accepts `VerifiedEffect`, `VerifiedNoEffect`, or `DiscardedUnreadable` and clears the pending file. Only trusted host attestation paths may use the latter two: the operator attests from direct inspection of the target application that the effect did or did not happen, or explicitly discards an unreadable record after a scary confirmation. `TryCompleteVerified` delegates to `VerifiedEffect`, preserving the executor's verified path exactly; the executor itself never attests — unverified effects stay preserved as unknown. A bounded reader (`TryReadPending`, 512-byte ceiling, header-validated) reports `None`/`Readable`/`Unreadable` summaries (pid, HWND, record id, kind, timestamp only) and never throws or auto-clears.
+
+**Options rejected:** a separate `Sightline.Host` WPF project (kept only as build fallback; `Exe`+`UseWPF`+custom `Main` built cleanly in App, so no second project was introduced); `WinExe` subsystem (would break headless probe stdout/exit-code contracts); user-editable journal path (the pending record is a trust boundary — a webpage/model-chosen or casual path could bypass reconciliation); ACL/directory provisioning inside Core (Core stays UI/OS-light per architecture tests; `DesktopMutationJournalPaths` is pure path logic).
+
+**Rationale:** Keeps one shipped binary, one trust boundary, and the existing CLI probe surface. The executor consumes approval before its journal check, so the host must never arm on a pending journal; completion-with-outcome gives the operator an honest reconciliation path that neither auto-retries nor silently clears unknown effects.
+
+**Tradeoff:** The console subsystem shows a console window behind the GUI on some launches; slice 1 has no planner, so the operator manually picks window/element/action. Rejected/expired approvals require a fresh observe→approve cycle.
+
+**Revisit if:** Console-subsystem hosting causes visible UX problems in interactive acceptance (then move the GUI to the fallback Host project), or a signed installer wants a `WinExe` frontend with a separate headless probe binary.
+
+**Related:** SLP-003, SLP-004, SLP-010, SLP-013.
+
 ## Proposed future decisions — do not presume accepted
 
 - Browser↔Windows IPC transport, authentication, message and permission protocol.
