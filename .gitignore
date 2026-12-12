@@ -1,4 +1,5 @@
 .artifacts/
+dist/
 .vs/
 **/bin/
 **/obj/

@@ -20,23 +20,62 @@ internal static class Program
     {
         if (args.Length == 0)
         {
-            var exitCode = 0;
-            Exception? failure = null;
-            var guiThread = new Thread(() =>
+            // GUI single-instance guard (no-args path only; every CLI flag
+            // path below must stay mutex-free so headless probes never block
+            // on a running GUI). The named mutex "Sightline.App" is acquired
+            // on this entry thread and held for the whole GUI lifetime: the
+            // STA thread spawned below runs ApprovalHost.Run(), this thread
+            // joins it, and only then releases the mutex. Acquire/release
+            // therefore stay on the same thread, as Mutex requires. The name
+            // is session-local (no Global\ prefix) and matches AppMutex in
+            // windows/installer/Sightline.iss, which uses it only to close a
+            // running GUI gracefully during install/upgrade.
+            // Semantics: a second GUI launch exits 0 immediately with
+            // "already running" on stderr; it does not open a second window,
+            // provision the journal, or disturb the running instance.
+            using var guiMutex = new Mutex(
+                initiallyOwned: false, name: "Sightline.App", out _);
+            bool acquired;
+            try
             {
-                try { exitCode = ApprovalHost.Run(); }
-                catch (Exception ex) { failure = ex; }
-            })
-            { IsBackground = false, Name = "SightlineGuiSta" };
-            guiThread.SetApartmentState(ApartmentState.STA);
-            guiThread.Start();
-            guiThread.Join();
-            if (failure is not null)
-            {
-                Console.Error.WriteLine(failure);
-                return 1;
+                acquired = guiMutex.WaitOne(TimeSpan.Zero);
             }
-            return exitCode;
+            catch (AbandonedMutexException)
+            {
+                // A previous GUI instance died holding the mutex; ownership
+                // was still granted to us, so this launch may proceed.
+                acquired = true;
+            }
+            if (!acquired)
+            {
+                Console.Error.WriteLine("Sightline is already running.");
+                return 0;
+            }
+
+            try
+            {
+                var exitCode = 0;
+                Exception? failure = null;
+                var guiThread = new Thread(() =>
+                {
+                    try { exitCode = ApprovalHost.Run(); }
+                    catch (Exception ex) { failure = ex; }
+                })
+                { IsBackground = false, Name = "SightlineGuiSta" };
+                guiThread.SetApartmentState(ApartmentState.STA);
+                guiThread.Start();
+                guiThread.Join();
+                if (failure is not null)
+                {
+                    Console.Error.WriteLine(failure);
+                    return 1;
+                }
+                return exitCode;
+            }
+            finally
+            {
+                guiMutex.ReleaseMutex();
+            }
         }
 
         if (args.Length == 2 && args[0] == "--component-resource")

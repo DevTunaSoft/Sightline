@@ -1,0 +1,220 @@
+; Sightline installer v1 (queue Q9) -- per-user Inno Setup script.
+;
+; Build through tools/build-installer.ps1, which derives the numeric Inno
+; version from package.json (0.2.0-alpha.0 -> 0.2.0.0) and passes it here as
+; /DMyAppVersion=... plus /DMyAppDisplayVersion=... . Do not hand-edit the
+; version numbers in this file: the #error guards below enforce the derive
+; step so the script and package.json can never silently drift apart.
+;
+; Payload contract (produced by tools/build-installer.ps1 under dist\):
+;   dist\publish-fxdep\*     framework-dependent win-x64 publish -> {app}
+;   dist\extension-stage\*   staged copy of extension\          -> {localappdata}\Sightline\extension
+;
+; v1 scope notes:
+; - Per-user only (PrivilegesRequired=lowest). No elevation, no machine-wide
+;   shortcuts, no machine-wide registry keys.
+; - The durable mutation journal directory
+;   {localappdata}\Sightline\journal is created if missing and is NEVER
+;   deleted by install, upgrade, or uninstall. It therefore appears in
+;   neither [Files] nor [UninstallDelete] below, and is deliberately not
+;   listed in a [Dirs] entry either (Inno may remove tracked empty dirs on
+;   uninstall); Pascal code in CurStepChanged creates it untracked instead.
+; - Native messaging host registration is future work (see the [Registry]
+;   comment near the bottom). v1 writes no registry keys at all.
+
+#ifndef MyAppVersion
+#error MyAppVersion must be supplied by tools/build-installer.ps1 (/DMyAppVersion=<derived numeric version>). Derive it from package.json; do not hand-edit a version number into this .iss file.
+#endif
+#ifndef MyAppDisplayVersion
+#error MyAppDisplayVersion must be supplied by tools/build-installer.ps1 (/DMyAppDisplayVersion=<package.json version>).
+#endif
+
+#define MyAppName "Sightline"
+#define MyAppPublisher "DevTunaSoft"
+#define MyAppExeName "Sightline.App.exe"
+#define MyAppMutex "Sightline.App"
+
+[Setup]
+; AppId is a frozen GUID: it identifies this application to Inno across all
+; versions and upgrades. Never regenerate or change it after first release.
+AppId={{CE45A9A1-B8C2-41B5-BAA5-1188421B14BF}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL=https://github.com/DevTunaSoft/Sightline
+VersionInfoVersion={#MyAppVersion}
+VersionInfoDescription=Sightline {#MyAppDisplayVersion} (win-x64)
+DefaultDirName={localappdata}\Programs\Sightline
+DefaultGroupName=Sightline
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.14393
+OutputDir=..\..\dist
+OutputBaseFilename=Sightline-{#MyAppVersion}-win-x64-setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+AppMutex={#MyAppMutex}
+UninstallDisplayName=Sightline
+UninstallDisplayIcon={app}\{#MyAppExeName}
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Files]
+; Framework-dependent publish payload. *.pdb symbol files are excluded from
+; the shipped payload (the publish folder on disk may still contain them).
+Source: "..\..\dist\publish-fxdep\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Staged browser extension copy, loaded unpacked by the user. This is a
+; disposable program copy: the uninstaller removes the tracked files (and
+; the [UninstallDelete] entry below removes the leftover directory).
+Source: "..\..\dist\extension-stage\*"; DestDir: "{localappdata}\Sightline\extension"; Flags: ignoreversion recursesubdirs createallsubdirs
+; NOTE: {localappdata}\Sightline\journal is intentionally absent from
+; [Files]. The installer creates that directory (Pascal code only) and must
+; never overwrite or delete any pending-mutation journal inside it.
+
+[Icons]
+; Per-user shortcuts only ({autoprograms} / {autodesktop}). No common
+; (all-users) Start Menu or desktop entries are ever created in v1.
+Name: "{autoprograms}\Sightline"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Comment: "Sightline visual assistant"
+Name: "{autodesktop}\Sightline"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon; Comment: "Sightline visual assistant"
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch Sightline"; Flags: nowait postinstall skipifsilent unchecked
+
+; ---------------------------------------------------------------------------
+; Future native messaging host registration -- DISABLED in v1.
+;
+; When the Chrome/Edge native messaging host ships, a per-user [Registry]
+; entry will be added here along these lines (per-user HKCU keys only, no
+; elevation; written only for browsers that are actually present):
+;
+;   [Registry]
+;   Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.sightline.host"; \
+;     ValueType: string; ValueName: ""; ValueData: "{localappdata}\Sightline\...host.json"; \
+;     Flags: uninsdeletekey
+;   Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.sightline.host"; \
+;     (same manifest path)
+;
+; [Registry] is intentionally absent in v1: no native-host keys are written,
+; and no host manifest is shipped, until the host binary, origin allowlist,
+; and IPC surface are implemented and verified. The matching uninstall
+; cleanup (uninsdeletekey) must be designed together with that change.
+; ---------------------------------------------------------------------------
+
+[UninstallDelete]
+; Disposable extension copy only. The journal directory
+; ({localappdata}\Sightline\journal) must NEVER be added here: uninstall
+; leaves it, and any pending-mutation.txt inside it, untouched.
+Type: filesandordirs; Name: "{localappdata}\Sightline\extension"
+
+[Code]
+
+function PendingJournalPath: String;
+begin
+  Result := ExpandConstant('{localappdata}\Sightline\journal\pending-mutation.txt');
+end;
+
+function HasPendingJournal: Boolean;
+begin
+  Result := FileExists(PendingJournalPath);
+end;
+
+{ Show the pending-journal warning. Returns False only when the user picks
+  Cancel, so install/uninstall can abort before anything changes. The
+  journal file itself is only ever read (FileExists) here -- never written,
+  moved, truncated, or deleted by installer code on any path. }
+function WarnAboutPendingJournal(Context: String): Boolean;
+begin
+  Result := True;
+  if HasPendingJournal then
+  begin
+    if MsgBox('Warning: ' + Context + ' found a pending Sightline mutation journal at:' + #13#10 + PendingJournalPath + #13#10 + #13#10 + 'This record describes an action whose effect could not be verified. It will be preserved untouched: this installer will not modify or delete it.' + #13#10 + 'Before relying on Sightline actions again, resolve it in Sightline by re-inspecting the target. An unknown effect is not a retry authorization.' + #13#10 + #13#10 + 'Choose OK to continue, or Cancel to abort.', mbInformation, MB_OKCANCEL) = idCancel then
+      Result := False;
+  end;
+end;
+
+{ .NET Desktop Runtime 8 (x64) detection, fail-fast before install.
+  Two independent probes, because the registry layout is not a single
+  "8.0.0" subkey:
+  1) Registry values named after the full patch version (e.g. "8.0.34")
+     under ...\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App.
+     depending on which installer bits wrote them they live in the 64-bit
+     registry view or the 32-bit (WOW6432Node) view, so both HKLM64 and
+     HKLM32 are enumerated and any value starting "8.0." counts.
+  2) The standard on-disk shared-framework folder
+     ProgramFiles\dotnet\shared\Microsoft.WindowsDesktop.App\8.*\WindowsBase.dll
+     present under a default x64 runtime install. }
+function DotNetDesktop8InRegistryView(RootKey: Integer): Boolean;
+var
+  ValueNames: TArrayOfString;
+  I: Integer;
+begin
+  Result := False;
+  if RegGetValueNames(RootKey, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App', ValueNames) then
+  begin
+    for I := 0 to GetArrayLength(ValueNames) - 1 do
+    begin
+      if Copy(ValueNames[I], 1, 4) = '8.0.' then
+        Result := True;
+    end;
+  end;
+end;
+
+function IsDotNetDesktopRuntime8X64Installed: Boolean;
+var
+  FindRec: TFindRec;
+begin
+  Result := DotNetDesktop8InRegistryView(HKLM64) or DotNetDesktop8InRegistryView(HKLM32);
+  if not Result then
+  begin
+    Result := FindFirst(ExpandConstant('{commonpf}\dotnet\shared\Microsoft.WindowsDesktop.App\8.*\WindowsBase.dll'), FindRec);
+    if Result then
+      FindClose(FindRec);
+  end;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if not IsDotNetDesktopRuntime8X64Installed then
+  begin
+    MsgBox('Sightline requires the Microsoft .NET Desktop Runtime 8.0 (x64) and it was not detected on this computer.' + #13#10 + #13#10 + 'Please install it, then run this installer again:' + #13#10 + '1. Open https://dotnet.microsoft.com/download/dotnet/8.0/runtime' + #13#10 + '2. Download the Windows Desktop Runtime, x64 installer (not the ASP.NET Core Runtime and not x86/ARM64).' + #13#10 + '3. Run the downloaded installer, accept its license, and keep the default install location.' + #13#10 + #13#10 + 'Sightline v1 is a framework-dependent build and does not bundle the runtime.', mbError, MB_OK);
+    Result := False;
+  end
+  else
+    Result := WarnAboutPendingJournal('this installer');
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  { Warning only: proceeding uninstalls tracked program files but leaves
+    the journal directory under LocalAppData\Sightline\journal and any
+    pending-mutation.txt inside it completely untouched for later
+    reconciliation after reinstall. }
+  Result := WarnAboutPendingJournal('the uninstaller');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    { Create the journal directory if missing. Pascal CreateDir is used
+      here instead of a tracked Dirs entry or an UninstallDelete entry,
+      so the uninstaller does not track or remove this directory: on
+      upgrade and uninstall the directory, and any journal inside it,
+      is preserved. }
+    CreateDir(ExpandConstant('{localappdata}\Sightline\journal'));
+    if not WizardSilent then
+    begin
+      MsgBox('Sightline {#MyAppDisplayVersion} is installed.' + #13#10 + #13#10 + 'Next steps:' + #13#10 + '- Start Sightline from the Start menu (or the desktop icon if you created one).' + #13#10 + '- Load the browser extension unpacked: open chrome://extensions or edge://extensions, enable Developer mode, choose "Load unpacked", and select ' + ExpandConstant('{localappdata}\Sightline\extension') + '.' + #13#10 + '- Sightline v1 needs the Microsoft .NET Desktop Runtime 8.0 (x64), which this installer has checked.' + #13#10 + '- A pending mutation journal, if one exists, was preserved untouched. Uninstall never deletes the journal directory.' + #13#10 + '- This is an unsigned alpha build: verify the installer SHA-256 against the published SHA256SUMS.txt. Windows SmartScreen may warn about an unsigned app.', mbInformation, MB_OK);
+    end;
+  end;
+end;

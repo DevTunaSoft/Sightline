@@ -84,12 +84,52 @@ Use this register for consequential design decisions. Decisions are not implemen
 
 **Related:** SLP-003, SLP-004, SLP-010, SLP-013.
 
+## ADR-007 — Per-user Inno Setup installer for v1
+
+**Date:** 2026-12-12
+
+**Status:** Accepted for v1 (unsigned alpha); CI compile is the main lane's exact-SHA verification, and a clean-profile install test remains pending.
+
+**Context:** The framework-dependent win-x64 publish is small (spike-verified at 2,565,313 bytes / 17 files) but requires the Microsoft .NET Desktop Runtime 8.0 (x64) on the target machine; the self-contained single-file publish ballooned to 155 MiB and was rejected. The durable mutation journal (`%LocalAppData%\Sightline\journal\pending-mutation.txt`, ADR-006) records actions whose effects could not be verified — losing it on install/upgrade/uninstall would silently discard an unknown-effect record the operator must reconcile. No native messaging host or browser↔Windows IPC surface exists yet, so there is nothing legitimate to register in the browser vendors' native-hosting registry keys in v1.
+
+**Decision:** Ship a per-user Inno Setup installer (`windows/installer/Sightline.iss`): `PrivilegesRequired=lowest`, `DefaultDirName={localappdata}\Programs\Sightline`, a frozen `AppId` GUID (`{CE45A9A1-B8C2-41B5-BAA5-1188421B14BF}`, never regenerated), framework-dependent publish payload with `*.pdb` excluded into `{app}`, a staged extension copy at `{localappdata}\Sightline\extension`, and per-user Start Menu/desktop shortcuts only (desktop icon behind an unchecked-by-default task). The journal directory is created if missing by installer Pascal code and is deliberately absent from `[Files]` and `[UninstallDelete]` (and from any tracked `[Dirs]` entry), so install, upgrade, and uninstall preserve it untouched; both install and uninstall warn via `HasPendingJournal` when a pending record exists. `CloseApplications` uses `AppMutex=Sightline.App`, matching the GUI single-instance mutex acquired only on the `Sightline.App` no-arguments path (`ApprovalHost.Run()` on its STA thread): a second GUI launch exits 0 with an "already running" message on stderr, while every CLI flag path stays mutex-free. The installer fail-fast checks for the .NET Desktop Runtime 8.0 (x64) by enumerating `8.0.*` registry values in both registry views plus the shared-framework folder, and aborts with download instructions if absent. The numeric Inno version is derived by `tools/build-installer.ps1` from the single source in `package.json` (`0.2.0-alpha.0` → `0.2.0.0`) and passed to ISCC; the `.iss` file refuses to compile without that derive step. Native-host registry registration is documented in the `.iss` as future work and writes no keys in v1.
+
+**Options rejected:** per-machine install (forces elevation for a per-user product and splits the extension/journal paths from the user context that owns them); self-contained single-file publish (155 MiB violates the bounded-footprint requirement of ADR-005); bundle/deploy the .NET runtime in v1 (installer size and servicing burden; revisit if clean-profile testing shows the prerequisite is an unacceptable friction); delete the journal directory on uninstall (data loss for an unreconciled unknown-effect record — preservation is the safe default even though it leaves files behind); write native-host registry keys now (no host binary, manifest, or IPC exists to register — dead keys would be misleading); `[Dirs]` entry for the journal (tracked directories may be removed on uninstall when empty; untracked Pascal creation guarantees preservation).
+
+**Rationale:** Per-user install matches where the journal, the extension copy, and the user's browser profiles already live, needs no elevation, and keeps the upgrade identity stable via the frozen AppId. Preserving the journal across every installer lifecycle event maintains ADR-006's reconciliation contract: an unverified effect stays visible until the operator resolves it, and the installer never becomes a silent way to discard it.
+
+**Tradeoff:** A target machine without the .NET Desktop Runtime 8.0 (x64) cannot install until the user fetches it (the installer says so and links the download). Per-user shortcuts only means one user profile per machine per install. Uninstall intentionally leaves the journal directory (and a copied extension folder is removed, but the journal is not) — documented in the post-install notes. The GUI remains console-subsystem (ADR-006), so a console window may appear behind it.
+
+**Revisit if:** clean-profile install testing shows the runtime prerequisite blocks adoption (then consider a bootstrapper or bundled runtime); the native messaging host ships (add per-user HKCU native-host keys with matching uninstall cleanup as one designed change); a signed production installer replaces the unsigned alpha (see ADR-008); or per-machine/multi-user deployment is requested.
+
+**Related:** SLP-001, SLP-003, SLP-005, SLP-008, SLP-013.
+
+## ADR-008 — Unsigned alpha installer with published SHA-256 hashes for v1
+
+**Date:** 2026-12-12
+
+**Status:** Accepted for v1 alpha only; production signing is required before any stable/public release.
+
+**Context:** v1 has no code-signing certificate. Shipping an unsigned installer triggers Windows SmartScreen warnings, which can either block a legitimate alpha test or train users to ignore warnings. Hashes published alongside the artifact give integrity verification (detecting corruption or substitution in transit/storage) but not publisher authentication.
+
+**Decision:** Ship the v1 installer unsigned, always accompanied by `SHA256SUMS.txt` (generated by `tools/build-installer.ps1` next to the installer and uploaded with it as a CI artifact). Documentation and post-install notes state plainly that the build is unsigned alpha, instruct verifying the SHA-256 before running, and never imply publisher identity is verified by the hash alone. Production/stable releases must be code-signed (installer and executable, with timestamping) before they are published as anything other than clearly-labeled unsigned alpha artifacts.
+
+**Options rejected:** delay the installer until signing is available (blocks clean-profile installation testing, which is the main remaining v1 verification); ship a self-signed certificate (no trust-chain benefit, adds a false sense of publisher verification); omit hashes (removes the only integrity check available in v1).
+
+**Rationale:** For an alpha whose purpose is install-path verification, integrity-plus-honest-labeling is proportionate: the hash catches accidental corruption/substitution, the explicit unsigned-alpha labeling keeps the SmartScreen moment honest, and the signing gate before stable prevents the alpha posture from becoming the production posture by inertia.
+
+**Tradeoff:** SmartScreen friction on first run; hash trust is only as strong as the channel publishing `SHA256SUMS.txt` alongside the installer. Users must be told to verify rather than click through reflexively.
+
+**Revisit if:** any non-alpha release is planned; signing becomes available for CI (then sign in the installer job and publish the signature state in release notes); or clean-profile testing shows SmartScreen blocking is severe enough to gate the alpha audience.
+
+**Related:** SLP-003, SLP-008, SLP-013.
+
 ## Proposed future decisions — do not presume accepted
 
 - Browser↔Windows IPC transport, authentication, message and permission protocol.
 - Small model benchmark candidates, quality thresholds and unload/streaming policy.
 - Persistent task journal integrity, replay semantics and crash recovery.
 - Screen capture redaction, storage and diagnostic export user controls.
-- Installer packaging, update migration and signing requirements.
+- Production installer signing and update migration (v1 per-user packaging and the unsigned-alpha hashes policy are decided by ADR-007/ADR-008).
 
 **Template for new ADR:** ID / Date / Status / Context / Decision / Options rejected / Rationale / Consequences / Revisit trigger / Requirement IDs / Relevant branch, PR and tests.
