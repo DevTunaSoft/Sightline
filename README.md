@@ -134,11 +134,11 @@ That check is read-only. It does not search, select, move, or delete mail.
 
 ## Browser-agent modes
 
-**Observe** — analyze/explain without page mutation.
+**Observe** — analyze/explain without page mutation. Snapshot observation works, but execute-path actions (including read, verify, and wait) are refused in this mode.
 
 **Assist** — perform ordinary browser actions; consequential actions stop for confirmation.
 
-**Autonomous** — execute bounded multi-step tasks; safety gates still apply.
+**Autonomous** — execute bounded multi-step tasks with the same safety gates as Assist today (ordinary actions proceed; consequential actions stop for the same confirmation prompts). Sensitive fields are blocked in all modes.
 
 ## Acceptance commands
 

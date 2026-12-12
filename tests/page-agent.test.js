@@ -386,3 +386,17 @@ test('consumeConfirmation consumes the token without executing the action', asyn
   const replay = await controller.handle({ ...message, confirmed: true, confirmationKey: prompt.confirmationKey });
   assert.equal(replay.code, 'CONFIRMATION_REQUIRED');
 });
+
+test('garbage mode message is refused by the real gate before the adapter runs', async () => {
+  let clicks = 0;
+  const controller = createPageAgentController({
+    observe: async () => ({ snapshotId: 's1', url: 'https://example.com/', elements: [{ ref: '@e1', name: 'Inbox', role: 'link' }] }),
+    adapterFactory: () => ({ hasRef: () => true, click: async () => { clicks++; return { ok: true }; } }),
+  });
+  await controller.handle({ type: 'SIGHTLINE_OBSERVE' });
+  const result = await controller.handle({ type: 'SIGHTLINE_EXECUTE', snapshotId: 's1', action: { action: 'click', ref: '@e1' }, mode: 'banana' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'ACTION_BLOCKED');
+  assert.equal(result.risk.level, 'observe-only');
+  assert.equal(clicks, 0);
+});

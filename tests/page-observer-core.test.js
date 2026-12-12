@@ -88,6 +88,13 @@ test('target removal and concrete control-state changes count as structural evid
   assert.equal(hasTargetStructuralEffect(checkbox,checked,{action:'check',ref:'@e2'}),true);
   assert.equal(hasTargetStructuralEffect(checkbox,{...checked,truncated:true},{action:'check',ref:'@e2'}),false);
 });
+test('doubleClick disappearance counts as structural effect but hover disappearance does not', () => {
+  const before={url:'https://example.com/',elements:[
+    {ref:'@e1',role:'button',name:'Delete item',state:{}},
+  ]};
+  assert.equal(hasTargetStructuralEffect(before,{...before,elements:[]},{action:'doubleClick',ref:'@e1'}),true);
+  assert.equal(hasTargetStructuralEffect(before,{...before,elements:[]},{action:'hover',ref:'@e1'}),false);
+});
 test('duplicate targets and text-only changes cannot prove effects', () => {
   const target={ref:'@e1',role:'button',name:'Delete',state:{}};
   const before={url:'https://example.com/',elements:[target,{...target,ref:'@e2'}]};

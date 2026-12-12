@@ -344,7 +344,7 @@ export function hasTargetStructuralEffect(before, after, action) {
     (element?.shadow?.path || '') === (original.shadow?.path || '');
   if (before.elements.filter(matches).length !== 1) return false;
   const current = after.elements.filter(matches);
-  if (current.length === 0) return action.action === 'click';
+  if (current.length === 0) return action.action === 'click' || action.action === 'doubleClick';
   if (current.length !== 1) return false;
   // Only observable control state counts. A clock, alert, or unrelated control
   // must not turn a failed consequential action into a verified one.

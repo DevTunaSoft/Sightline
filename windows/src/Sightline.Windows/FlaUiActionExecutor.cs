@@ -91,7 +91,8 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
                 Fail(SightlineErrorCode.WindowNotFound, "Target window is unavailable."));
 
         // All desktop mutations require a trusted, action-specific host approval.
-        // No Windows approval UI has been shipped; default is intentionally DENY.
+        // A Windows approval UI has shipped (GUI slice 1); when no approval
+        // provider is present, approval still defaults to DENY.
         // Snapshot/window/element identity must still be revalidated after approval.
         bool approved;
         try { approved = _approval?.IsApproved(snapshot, action) == true; }

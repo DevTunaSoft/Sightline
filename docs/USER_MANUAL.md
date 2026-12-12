@@ -56,11 +56,13 @@ Text inside webpages and emails is treated as untrusted data, not instructions. 
 
 ## Browser task modes
 
-**Observe** explains what Sightline sees without changing the page.
+**Observe** explains what Sightline sees without changing the page. Observing a snapshot works in this mode, but execute-path actions (including read, verify, and wait) are refused while Observe is selected.
 
 **Assist** allows ordinary actions while consequential actions stop for review.
 
-**Autonomous** allows bounded multi-step execution but does not bypass safety gates.
+**Autonomous** currently allows the same actions as Assist: ordinary actions proceed, and consequential actions stop for the same safety prompts. The Assist and Autonomous safety gates are identical today; Autonomous does not bypass safety gates.
+
+Sensitive (password, one-time-code, and payment-security) fields are blocked in all modes, including Autonomous.
 
 The browser observer also limits how many page nodes it inspects during one scan. On an exceptionally large webpage, a page containing too much text, or a page with many nested frames, Sightline may report a **truncated or incomplete observation** and refuse a consequential action. This is intentional: it prevents excessive memory/CPU use and avoids guessing about uninspected controls. Use the website's search or filters to narrow the content and observe again. Sightline inspects embedded frames with a bounded lazy scan rather than collecting every frame into a large list. Long text is processed in small, limited portions, so a single unusually large text field or webpage cannot make the observer normalize millions of characters at once. If a text-processing limit is reached, Sightline marks its observation incomplete instead of assuming it has seen the whole page. The revised scanning code passed targeted tests but still requires real Chrome/Edge memory and performance testing.
 

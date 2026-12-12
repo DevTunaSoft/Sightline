@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyActionRisk, gateAction, actionConfirmationKey } from '../extension/safety-gate.js';
+import { classifyActionRisk, gateAction, actionConfirmationKey, sanitizeMode } from '../extension/safety-gate.js';
 
 test('destructive-looking controls require confirmation', () => {
   const risk=classifyActionRisk({action:'click',ref:'@e1'},{name:'Delete 327 messages',role:'button'});
@@ -98,5 +98,53 @@ test('key handlers with meaningful side effects require approval', () => {
 test('expanded destructive labels require confirmation', () => {
   for(const name of ['Discard','Deactivate','Disable','Revoke','Reset','Overwrite','Cancel subscription','Clear all']) {
     assert.equal(classifyActionRisk({action:'click',ref:'@e1'},{name,role:'button'}).level,'high',name);
+  }
+});
+test('doubleClick and hover on destructive labels classify high like click', () => {
+  for(const action of ['doubleClick','hover']) {
+    assert.equal(classifyActionRisk({action,ref:'@e1'},{name:'Delete 327 messages',role:'button'}).level,'high',action);
+    const gate=gateAction({action,ref:'@e1'},{name:'Delete item',role:'button'},'assist');
+    assert.equal(gate.allowed,false,action); assert.equal(gate.confirmationRequired,true,action);
+  }
+});
+test('doubleClick and hover on critical-destructive labels follow click parity', () => {
+  for(const action of ['doubleClick','hover']) {
+    const target={name:'Empty Trash',role:'button'};
+    const ordinary=gateAction({action,ref:'@e9'},target,'assist',{taskGoal:'Delete old Amazon emails'});
+    assert.equal(ordinary.allowed,false,action); assert.equal(ordinary.confirmationRequired,false,action); assert.equal(ordinary.risk.level,'blocked',action);
+    const explicit=gateAction({action,ref:'@e9'},target,'assist',{taskGoal:'Empty Trash permanently'});
+    assert.equal(explicit.allowed,false,action); assert.equal(explicit.confirmationRequired,true,action); assert.equal(explicit.risk.level,'critical',action);
+  }
+});
+test('doubleClick and hover on sensitive targets are blocked like click', () => {
+  for(const action of ['doubleClick','hover']) {
+    assert.equal(classifyActionRisk({action,ref:'@e1'},{sensitive:true}).level,'blocked',action);
+    const gate=gateAction({action,ref:'@e1'},{sensitive:true},'autonomous');
+    assert.equal(gate.allowed,false,action); assert.equal(gate.confirmationRequired,false,action);
+  }
+});
+test('sanitizeMode passes valid modes through and fails closed to observe otherwise', () => {
+  assert.equal(sanitizeMode('observe'),'observe');
+  assert.equal(sanitizeMode('assist'),'assist');
+  assert.equal(sanitizeMode('autonomous'),'autonomous');
+  for(const mode of ['banana','',null,'AUTONOMOUS',undefined,42]) {
+    assert.equal(sanitizeMode(mode),'observe',String(mode));
+  }
+});
+test('garbage modes behave exactly as observe in gateAction', () => {
+  const normalAction={action:'click',ref:'@e1'}, normalTarget={name:'Inbox',role:'link'};
+  const highAction={action:'click',ref:'@e1'}, highTarget={name:'Delete item',role:'button'};
+  for(const mode of ['banana','',null,'AUTONOMOUS']) {
+    const normal=gateAction(normalAction,normalTarget,mode);
+    assert.equal(normal.allowed,false,String(mode)); assert.equal(normal.confirmationRequired,false,String(mode)); assert.equal(normal.risk.level,'observe-only',String(mode));
+    const high=gateAction(highAction,highTarget,mode);
+    assert.equal(high.allowed,false,String(mode)); assert.equal(high.confirmationRequired,false,String(mode)); assert.equal(high.risk.level,'high',String(mode));
+  }
+});
+test('assist and autonomous gates remain identical for normal and high actions', () => {
+  for(const mode of ['assist','autonomous']) {
+    assert.equal(gateAction({action:'click',ref:'@e1'},{name:'Inbox',role:'link'},mode).allowed,true,mode);
+    const high=gateAction({action:'click',ref:'@e1'},{name:'Delete item',role:'button'},mode);
+    assert.equal(high.allowed,false,mode); assert.equal(high.confirmationRequired,true,mode);
   }
 });

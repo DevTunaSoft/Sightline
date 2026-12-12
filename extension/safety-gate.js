@@ -34,9 +34,20 @@ export function hasExplicitCriticalIntent(goal) {
   return EXPLICIT_CRITICAL_INTENT.test(String(goal || ''));
 }
 
+const KNOWN_MODES = new Set(['observe', 'assist', 'autonomous']);
+
+// Fail-closed: any unknown/garbage mode (including wrong case, empty string,
+// null, or undefined passed explicitly) behaves exactly as 'observe'.
+// Only exact matches for the three known modes pass through unchanged.
+// Note: gateAction's default parameter still applies when the mode argument
+// is omitted entirely (undefined) at that call site.
+export function sanitizeMode(mode) {
+  return KNOWN_MODES.has(mode) ? mode : 'observe';
+}
+
 export function classifyActionRisk(action, target = {}, context = {}) {
   if (!action || typeof action !== 'object') return { level: 'blocked', reason: 'Invalid action.' };
-  if (target?.sensitive && ['read','type','clear','verify','select','check','uncheck','click'].includes(action.action)) {
+  if (target?.sensitive && ['read','type','clear','verify','select','check','uncheck','click','doubleClick','hover'].includes(action.action)) {
     return { level: 'blocked', reason: 'Sensitive fields cannot be read or manipulated by autonomous browser control.' };
   }
   if (action.action === 'pressKey') {
@@ -44,13 +55,13 @@ export function classifyActionRisk(action, target = {}, context = {}) {
     if (['Delete', 'Backspace', 'Enter'].includes(action.key)) return { level: 'high', reason: 'Key may trigger a destructive or consequential page handler.' };
   }
   const label = `${target?.name || ''} ${target?.role || ''}`.trim();
-  if (action.action === 'click' && CRITICAL_DESTRUCTIVE_PATTERN.test(label)) {
+  if (['click', 'doubleClick', 'hover'].includes(action.action) && CRITICAL_DESTRUCTIVE_PATTERN.test(label)) {
     if (!hasExplicitCriticalIntent(context.taskGoal)) {
       return { level: 'blocked', reason: 'Permanent deletion was not explicitly requested in the original task.' };
     }
     return { level: 'critical', reason: 'Target appears to permanently delete data and cannot be easily reversed.' };
   }
-  if (action.action === 'click' && HIGH_IMPACT_PATTERN.test(label)) {
+  if (['click', 'doubleClick', 'hover'].includes(action.action) && HIGH_IMPACT_PATTERN.test(label)) {
     return { level: 'high', reason: 'Target appears to perform a consequential action.' };
   }
   if (consequentialNavigation(action)) {
@@ -77,11 +88,12 @@ export function actionConfirmationKey(snapshotId, action, target = {}, context =
 }
 
 export function gateAction(action, target, mode = 'assist', context = {}) {
+  const safeMode = sanitizeMode(mode);
   const risk = classifyActionRisk(action, target, context);
   if (risk.level === 'blocked') return { allowed: false, confirmationRequired: false, risk };
   if (risk.level === 'high' || risk.level === 'critical') {
-    return { allowed: false, confirmationRequired: mode !== 'observe', risk };
+    return { allowed: false, confirmationRequired: safeMode !== 'observe', risk };
   }
-  if (mode === 'observe') return { allowed: false, confirmationRequired: false, risk: { level: 'observe-only', reason: 'Observe mode does not mutate pages.' } };
+  if (safeMode === 'observe') return { allowed: false, confirmationRequired: false, risk: { level: 'observe-only', reason: 'Observe mode does not mutate pages.' } };
   return { allowed: true, confirmationRequired: false, risk };
 }

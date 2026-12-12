@@ -4,7 +4,7 @@ import { RefRegistry } from './ref-registry.js';
 import { createDomActionAdapter } from './dom-action-adapter.js';
 import { executeValidatedAction } from './action-executor-core.js';
 import { validateAction } from './action-protocol.js';
-import { gateAction } from './safety-gate.js';
+import { gateAction, sanitizeMode } from './safety-gate.js';
 
 // A confirmation token is an unpredictable, single-use capability, not a
 // hash of public page metadata. No secrets or action values are persisted.
@@ -119,7 +119,7 @@ export function createPageAgentController(options = {}) {
         ? liveSnapshot.elements.find(element => element.ref === action.ref)
         : null;
       const gateContext = { currentUrl: currentSnapshot.url, taskGoal: String(message.taskGoal || '').slice(0, 2000) };
-      const decision = gate(action, target || {}, message.mode || 'assist', gateContext);
+      const decision = gate(action, target || {}, sanitizeMode(message.mode), gateContext);
       if (!decision.allowed) {
         if (!decision.confirmationRequired) {
           pendingConfirmation = null;
