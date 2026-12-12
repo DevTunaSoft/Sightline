@@ -67,7 +67,9 @@ internal static class Program
                 guiThread.Join();
                 if (failure is not null)
                 {
-                    Console.Error.WriteLine(failure);
+                    // Exception messages/stack traces may echo observed UI text;
+                    // report only the failure type to stderr.
+                    Console.Error.WriteLine($"GUI failed to start ({failure.GetType().Name}).");
                     return 1;
                 }
                 return exitCode;

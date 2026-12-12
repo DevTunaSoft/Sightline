@@ -293,6 +293,16 @@ internal sealed class ApprovalWindow : Window
     private void SetStatus(string text) =>
         _status.Text = ApprovalText.SafeSingleLine(text, 500);
 
+    /// <summary>
+    /// Journal status line text. When the test-seam override is active, the
+    /// override directory is always surfaced so the operator can see the
+    /// journal does not live at the fixed per-user path.
+    /// </summary>
+    private string JournalLineText(string text) =>
+        _provisioning.UsedOverride && _provisioning.JournalDirectory.Length > 0
+            ? $"{text} (test override journal directory: {ApprovalText.SafeSingleLine(_provisioning.JournalDirectory, 220)})"
+            : text;
+
     private DesktopWindowInfo? SelectedWindow() =>
         _windowsList.SelectedIndex >= 0 && _windowsList.SelectedIndex < _windows.Count
             ? _windows[_windowsList.SelectedIndex]
@@ -579,6 +589,7 @@ internal sealed class ApprovalWindow : Window
 
         _approval.Revoke();
         SetStatus("Action denied; nothing was executed.");
+        ClearValueAfterOutcome();
     }
 
     private void HandleOutcome(ActionReceipt receipt)
@@ -650,7 +661,7 @@ internal sealed class ApprovalWindow : Window
         {
             _pendingStatus = PendingMutationReadStatus.Unreadable;
             _pendingSummaryData = null;
-            _journalLine.Text = "Journal: unavailable (see provisioning error above); mutations disabled.";
+            _journalLine.Text = JournalLineText("Journal: unavailable (see provisioning error above); mutations disabled.");
             _pendingPanel.Visibility = Visibility.Collapsed;
             UpdateSummary();
             return;
@@ -672,12 +683,12 @@ internal sealed class ApprovalWindow : Window
 
         if (read.Status == PendingMutationReadStatus.None)
         {
-            _journalLine.Text = "Journal: No unresolved previous action.";
+            _journalLine.Text = JournalLineText("Journal: No unresolved previous action.");
             _pendingPanel.Visibility = Visibility.Collapsed;
         }
         else if (read.Status == PendingMutationReadStatus.Readable && read.Summary is { } summary)
         {
-            _journalLine.Text = "Journal: unresolved previous action — reconciliation required.";
+            _journalLine.Text = JournalLineText("Journal: unresolved previous action — reconciliation required.");
             _pendingSummary.Text =
                 $"Recorded {summary.Timestamp.ToLocalTime():yyyy-MM-dd HH:mm:ss} · action kind {summary.Kind} · " +
                 $"window HWND {summary.WindowHandle} · process {DescribeProcess(summary.ProcessId)} · " +
@@ -691,7 +702,7 @@ internal sealed class ApprovalWindow : Window
         }
         else
         {
-            _journalLine.Text = "Journal: unresolved previous action — reconciliation required.";
+            _journalLine.Text = JournalLineText("Journal: unresolved previous action — reconciliation required.");
             _pendingSummary.Text =
                 "Unreadable pending record: a record exists but cannot be trusted or parsed. " +
                 "It still blocks all actions until you discard it below.";
@@ -715,6 +726,37 @@ internal sealed class ApprovalWindow : Window
         if (_journal is null || !_provisioning.Ready)
         {
             SetStatus("Error: journal completion is disabled (provisioning error).");
+            return;
+        }
+
+        // Bind the attestation to the record state present NOW, re-read at
+        // completion time — not merely to which button was visible when the
+        // panel was rendered. Discard is only for unreadable records; the
+        // verified attestations are only for readable ones. A mismatch
+        // refuses and leaves the journal untouched.
+        PendingMutationReadStatus currentStatus;
+        try
+        {
+            currentStatus = _journal.TryReadPending().Status;
+        }
+        catch
+        {
+            SetStatus("Error: could not re-read the pending record; nothing was cleared.");
+            return;
+        }
+
+        _pendingStatus = currentStatus;
+        var bindingOk = outcome switch
+        {
+            MutationJournalCompletionOutcome.DiscardedUnreadable =>
+                currentStatus == PendingMutationReadStatus.Unreadable,
+            MutationJournalCompletionOutcome.VerifiedEffect or MutationJournalCompletionOutcome.VerifiedNoEffect =>
+                currentStatus == PendingMutationReadStatus.Readable,
+            _ => false
+        };
+        if (!bindingOk)
+        {
+            SetStatus("Error: that completion does not match the pending record's current state; nothing was cleared.");
             return;
         }
 

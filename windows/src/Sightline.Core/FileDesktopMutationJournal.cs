@@ -126,6 +126,21 @@ public static class DesktopMutationJournalPaths
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
 
     /// <summary>
+    /// Bounded pre-existence probe for host provisioning: true when the
+    /// directory exists and contains at least one file or subdirectory.
+    /// Enumerates at most one entry; a directory that does not exist is not
+    /// "pre-existing". Callers fail closed on enumeration errors.
+    /// </summary>
+    public static bool DirectoryHasAnyPreexistingEntry(string directoryPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
+        if (!Directory.Exists(directoryPath))
+            return false;
+        using var entries = Directory.EnumerateFileSystemEntries(directoryPath).GetEnumerator();
+        return entries.MoveNext();
+    }
+
+    /// <summary>
     /// Resolves the pending file for an optional host override directory. A
     /// supplied override must be fully qualified; it skips fixed-root validation
     /// (test seam only) but is never reinterpreted as a relative path.

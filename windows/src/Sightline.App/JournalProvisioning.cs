@@ -21,7 +21,11 @@ internal sealed record JournalProvisioning(
 /// trusted host code in the App (never Core): create the fixed per-user journal
 /// directory, reject reparse points, and harden the directory ACL to the current
 /// user only. The <c>SIGHTLINE_JOURNAL_DIR</c> override is a test seam only; it
-/// must still be absolute, and provisioning (create + ACL) still applies.
+/// must still be absolute, and provisioning (create + ACL) still applies. An
+/// override directory that already exists and is non-empty is refused before
+/// any ACL hardening, so the test seam can never strip ACEs from whatever
+/// pre-existing directory it happens to point at; the fixed default path has
+/// no such check, so a pending record from a prior run still reconciles.
 /// </summary>
 internal static class JournalProvisioningService
 {
@@ -60,7 +64,14 @@ internal static class JournalProvisioningService
 
         try
         {
+            // Test-seam guard, checked before creating anything and again
+            // after creation (narrowing the race) but always before ACL
+            // hardening touches the directory.
+            if (usedOverride && DesktopMutationJournalPaths.DirectoryHasAnyPreexistingEntry(journalDirectory))
+                return RefusedOverride(pendingFilePath, journalDirectory);
             Directory.CreateDirectory(journalDirectory);
+            if (usedOverride && DesktopMutationJournalPaths.DirectoryHasAnyPreexistingEntry(journalDirectory))
+                return RefusedOverride(pendingFilePath, journalDirectory);
             if (IsReparsePoint(journalDirectory) ||
                 (!usedOverride && IsReparsePoint(Path.GetDirectoryName(journalDirectory) ?? string.Empty)))
             {
@@ -88,6 +99,11 @@ internal static class JournalProvisioningService
                 usedOverride);
         }
     }
+
+    private static JournalProvisioning RefusedOverride(string pendingFilePath, string journalDirectory) =>
+        new(pendingFilePath, journalDirectory, false,
+            "SIGHTLINE_JOURNAL_DIR override directory already exists and is not empty; refusing to provision journal ACLs on a pre-existing directory. Point the override at a new or empty directory; mutations disabled, observation only.",
+            true);
 
     private static bool IsReparsePoint(string directory) =>
         directory.Length > 0 &&

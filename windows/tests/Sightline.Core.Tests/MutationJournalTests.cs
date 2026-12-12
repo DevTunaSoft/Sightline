@@ -361,6 +361,37 @@ public sealed class MutationJournalTests
             DesktopMutationJournalPaths.ResolvePendingFilePath("relative-journal-dir", localAppData));
     }
 
+    [Fact]
+    public void Preexisting_entry_probe_distinguishes_missing_empty_and_populated_directories()
+    {
+        var directory = Path.Combine(Path.GetTempPath(),
+            "sightline-journal-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Assert.False(DesktopMutationJournalPaths.DirectoryHasAnyPreexistingEntry(directory),
+                "A nonexistent directory has no pre-existing entries.");
+
+            Directory.CreateDirectory(directory);
+            Assert.False(DesktopMutationJournalPaths.DirectoryHasAnyPreexistingEntry(directory),
+                "An existing but empty directory has no pre-existing entries.");
+
+            var file = Path.Combine(directory, "sentinel.txt");
+            File.WriteAllText(file, "x");
+            Assert.True(DesktopMutationJournalPaths.DirectoryHasAnyPreexistingEntry(directory),
+                "A directory containing a file is pre-existing and non-empty.");
+
+            File.Delete(file);
+            Directory.CreateDirectory(Path.Combine(directory, "subdir"));
+            Assert.True(DesktopMutationJournalPaths.DirectoryHasAnyPreexistingEntry(directory),
+                "A directory containing only a subdirectory is still non-empty.");
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static void WithJournal(Action<string> test)
     {
         var directory = Path.Combine(Path.GetTempPath(),
