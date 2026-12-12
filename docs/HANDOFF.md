@@ -4,6 +4,16 @@ The [V3 Master Engineering Handoff](handoff/SIGHTLINE_MASTER_HANDOFF_V3_2026-11-
 
 # Sightline Engineering Handoff
 
+### 2026-12-12 — AFH CLI live-verified; headful debugger banner observed (Edge); installer CI prepared
+
+**AFH CLI (merged `c1caab3`):** `--windows` dump + `--observe-window <hwnd>` live PASS on this PC — Calculator frame HWND (AFH pid 5112) observed distinctly from Settings frame HWND (54 vs 1 elements, both exit 0 <1 s), stale HWND fast exit 1 `WindowNotFound`, invalid forms exit 2, `--observe <pid>` regression intact. Windows suite 125/125.
+
+**Headful Edge debugger probe: FAIL-BLOCKED-environment, banner observed.** Fixture tab `visibilityState=hidden` persisted despite `chrome.windows.update(focused)` + Win32 foreground attempts (`SetForegroundWindow=False`); CDP sequence executed but no verified effect (2 attempts, `NO_VERIFIED_EFFECT`). Headless Chrome PASS remains the live debugger evidence. **Banner:** UIA watcher captured `Sightline started debugging this browser` in Edge 158 headful during attach — S-17 prior “none observed” was Chrome 157-specific; banner presence is browser/version-dependent, suppression never used.
+
+**Installer CI job prepared** (`20753f0`, branch `ci/installer-job-20261212`, local only): exact installer job from `96a2524` (Inno via winget/choco fallback, compile + hash artifact). Push rejected (token lacks `workflow` scope) — operator step: `gh auth refresh -h github.com -s workflow`, then push branch → PR to `develop` → watch exact-SHA run (first ISCC compile).
+
+**Next:** FlaUI investigator verdict → shared-automation lane → GUI acceptance rerun · AFH executor/GUI wiring after a11y merge · provenance fix integrate · installer lifecycle live results.
+
 ### 2026-12-12 — Attach watchdog + IPC host/client merged; soak/variance evidence; GUI hang investigator running
 
 **Merged & re-verified:** observer attach watchdog (`475352e`: windowless fast-fail + attach-phase watchdog on worker thread; windowless CLI repro 287 ms exit 1 vs ≥254 s hang) · executor/focus attach watchdog via shared `FlaUiAttachGuard` (`48086be`: no-main-window pre-check BEFORE approval consumption, abandoned-worker recheck immediately before `TryBegin`, interactive fixture PASS through async executor) · IPC v1 native host (`4d4db6d`: read-only `--native-host`, envelope caps pre-allocation, ADR-009, installer template/registry) · extension native client (`0c7ecb3`: ping-only bridge, sanitized replies, Refresh-click status, 16 tests) · process-inspection flake serialization (`56cc868`: DisableParallelization collection — isolated 3/3 PASS, full-suite delta +6→pass; no tolerance widening) · native-bridge syntax check in gate (`a918487`). Counts at `a918487`: JS **384/384**, Core **98/98**, Windows safety **63/63** (local; exact-SHA CI per push).
