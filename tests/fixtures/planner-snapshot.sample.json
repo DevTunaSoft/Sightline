@@ -1,0 +1,30 @@
+{
+  "snapshotId": "synthetic-benchmark-snapshot-1",
+  "url": "https://example.com/synthetic-planner-benchmark",
+  "title": "Synthetic Planner Benchmark Fixture",
+  "truncated": false,
+  "visibleText": "Synthetic benchmark page for Sightline planner-core local measurement only. This text is not captured from a real website and proves nothing about live sites. The quick brown fox jumps over the lazy dog near the river bank. Quarterly results were published on Tuesday morningCryptographic operations involve careful key handling and deterministic verification steps. ",
+  "frames": { "total": 0, "sameOrigin": 0, "opaque": 0, "skippedDepth": 0, "origins": [] },
+  "elements": [
+    { "ref": "@e1", "role": "heading", "name": "Synthetic Benchmark Page", "sensitive": false, "state": {}, "frame": null },
+    { "ref": "@e2", "role": "textbox", "name": "Search", "sensitive": false, "state": { "valueLength": 0 }, "frame": null },
+    { "ref": "@e3", "role": "button", "name": "Search", "sensitive": false, "state": { "checked": false }, "frame": null },
+    { "ref": "@e4", "role": "link", "name": "Documentation", "sensitive": false, "state": {}, "frame": null },
+    { "ref": "@e5", "role": "link", "name": "API Reference", "sensitive": false, "state": {}, "frame": null },
+    { "ref": "@e6", "role": "textbox", "name": "Email address", "sensitive": false, "state": { "valueLength": 0 }, "frame": null },
+    { "ref": "@e7", "role": "textbox", "name": "Password", "sensitive": true, "state": { "valueLength": 0 }, "frame": null },
+    { "ref": "@e8", "role": "button", "name": "Sign in", "sensitive": false, "state": {}, "frame": null },
+    { "ref": "@e9", "role": "checkbox", "name": "Remember me", "sensitive": false, "state": { "checked": true }, "frame": null },
+    { "ref": "@e10", "role": "combobox", "name": "Country", "sensitive": false, "state": { "selectedIndex": 0 }, "frame": null },
+    { "ref": "@e11", "role": "option", "name": "United States", "sensitive": false, "state": { "selectedIndex": 0 }, "frame": null },
+    { "ref": "@e12", "role": "option", "name": "Canada", "sensitive": false, "state": { "selectedIndex": 1 }, "frame": null },
+    { "ref": "@e13", "role": "button", "name": "Submit form", "sensitive": false, "state": {}, "frame": null },
+    { "ref": "@e14", "role": "button", "name": "Delete record", "sensitive": false, "state": {}, "frame": null },
+    { "ref": "@e15", "role": "textbox", "name": "Message", "sensitive": false, "state": { "valueLength": 42 }, "frame": null },
+    { "ref": "@e16", "role": "slider", "name": "Volume", "sensitive": false, "state": {}, "frame": null },
+    { "ref": "@e17", "role": "tab", "name": "Overview", "sensitive": false, "state": { "selectedIndex": 0 }, "frame": null },
+    { "ref": "@e18", "role": "tab", "name": "Settings", "sensitive": false, "state": { "selectedIndex": 1 }, "frame": null },
+    { "ref": "@e19", "role": "link", "name": "Privacy policy", "sensitive": false, "state": {}, "frame": null },
+    { "ref": "@e20", "role": "img", "name": "Company logo", "sensitive": false, "state": {}, "frame": null }
+  ]
+}
