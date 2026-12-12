@@ -7,6 +7,7 @@ export const PAGE_OBSERVER_LIMITS = Object.freeze({
   maxTextNodesVisited: 6000,
   maxTextCharsInspected: 65536,
   maxFrameNodesVisited: 6000,
+  maxShadowDepth: 3,
 });
 
 // Caller overrides may reduce work, never expand the hard RAM/CPU ceilings.
@@ -24,6 +25,36 @@ export function normalizeObservationLimits(overrides = {}) {
 export function incompleteFrameInventory(inventory) {
   return Boolean(inventory?.truncated || inventory?.skippedDepth > 0 ||
     inventory?.skippedInvisible > 0);
+}
+
+// Mirror of incompleteFrameInventory for open shadow roots. An open root
+// beyond the depth cap, behind a throwing shadowRoot getter, or starved by
+// a node budget is unobserved coverage and must never look complete.
+// Closed roots are intentionally absent here: element.shadowRoot === null
+// is indistinguishable from "no shadow tree", so reporting truncation for
+// null would poison every ordinary snapshot. Closed-shadow contents are
+// therefore unobservable in this accepted open-only slice, exactly like
+// cross-origin frame contents are today.
+export function incompleteShadowInventory(inventory) {
+  return Boolean(inventory?.truncated || inventory?.skippedDepth > 0);
+}
+
+function lookupLabelById(element, id) {
+  // aria-labelledby IDREFs resolve in the element's own tree scope. Inside
+  // a shadow tree that scope is the shadow root, not the owner document,
+  // so consult getRootNode() first and only fall back to the document when
+  // the root node provides no getElementById at all.
+  try {
+    const rootNode = typeof element?.getRootNode === 'function'
+      ? element.getRootNode() : null;
+    if (rootNode && typeof rootNode.getElementById === 'function')
+      return rootNode.getElementById(id);
+  } catch { /* fall through to the owner document lookup */ }
+  try {
+    return element?.ownerDocument?.getElementById?.(id) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 // Prevent a single giant DOM text node or accessible name from allocating a
@@ -181,7 +212,7 @@ export function hasSensitiveAssociatedLabel(element) {
     let count = 0;
     for (const match of ids.matchAll(/\S+/g)) {
       if (++count > 16) return true;
-      const label = element?.ownerDocument?.getElementById?.(match[0]);
+      const label = lookupLabelById(element, match[0]);
       if (label && isSecret(label.textContent || '')) return true;
     }
   }
@@ -309,7 +340,8 @@ export function hasTargetStructuralEffect(before, after, action) {
   const original = before.elements.find(element => element.ref === action.ref);
   if (!original || !original.role || !original.name || original.sensitive) return false;
   const matches = element => element?.role === original.role &&
-    element?.name === original.name && (element?.frame?.path || '') === (original.frame?.path || '');
+    element?.name === original.name && (element?.frame?.path || '') === (original.frame?.path || '') &&
+    (element?.shadow?.path || '') === (original.shadow?.path || '');
   if (before.elements.filter(matches).length !== 1) return false;
   const current = after.elements.filter(matches);
   if (current.length === 0) return action.action === 'click';
