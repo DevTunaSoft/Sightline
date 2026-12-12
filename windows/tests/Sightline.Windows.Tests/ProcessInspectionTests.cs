@@ -56,17 +56,31 @@ public sealed class ProcessInspectionTests
             Assert.Equal(ProcessInspectionStatus.Available, inspector.Inspect(Environment.ProcessId).Status);
 
         using var current = Process.GetCurrentProcess();
+        for (var gc = 0; gc < 3; gc++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
         var beforeThreads = current.Threads.Count;
         var beforeHandles = CurrentHandleCount();
 
         for (var i = 0; i < 500; i++)
             Assert.Equal(ProcessInspectionStatus.Available, inspector.Inspect(Environment.ProcessId).Status);
 
+        for (var gc = 0; gc < 3; gc++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
         var afterHandles = CurrentHandleCount();
         current.Refresh();
         var afterThreads = current.Threads.Count;
 
-        Assert.InRange((long)afterHandles - beforeHandles, -1, 1);
+        // Handle counts include short-lived OS/runtime handles that can be
+        // released slightly after Dispose/GC on hosted runners. A real leak is
+        // hundreds of handles, so keep a small tolerance while still catching
+        // accumulation.
+        Assert.InRange((long)afterHandles - beforeHandles, -5, 5);
         Assert.InRange(afterThreads - beforeThreads, -1, 1);
     }
 
