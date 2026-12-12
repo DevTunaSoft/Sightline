@@ -13,6 +13,11 @@ using Sightline.Windows;
 /// non-redirected-stdin path, which launches the local operator approval
 /// console. OutputType stays Exe (console subsystem) so probe output and
 /// exit codes are unchanged.
+/// Every session constructed on a CLI probe or native-host path below
+/// intentionally passes NO DiagnosticFileOptions (in-memory diagnostics
+/// only): those processes are short-lived, and a file sink's flush/rotation
+/// would race probe output and CI artifacts. The bounded diagnostic file
+/// sink is wired only in the production GUI host (ApprovalHost).
 /// </summary>
 internal static class Program
 {

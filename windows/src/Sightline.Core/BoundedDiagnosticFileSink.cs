@@ -28,6 +28,50 @@ public sealed record DiagnosticFileOptions(
     }
 }
 
+/// <summary>
+/// Fixed per-user diagnostics directory and its validation. Pure path logic
+/// only, mirroring <see cref="DesktopMutationJournalPaths"/>: directory
+/// creation and ACL hardening stay in the trusted App host so Core remains
+/// UI/OS-light. The default location is
+/// <c>%LocalAppData%\Sightline\diagnostics</c>; an override directory is a
+/// host test seam (<c>SIGHTLINE_DIAGNOSTICS_DIR</c>) and must still be fully
+/// qualified. Unlike the journal override, a pre-existing non-empty
+/// diagnostics directory is normal (rotated <c>sightline*.jsonl</c> files from
+/// prior runs append/rotate in place), so path resolution never refuses one;
+/// provisioning semantics belong to the host.
+/// </summary>
+public static class DiagnosticFilePaths
+{
+    public const string DiagnosticsDirectoryName = "diagnostics";
+
+    public static string ResolveDefaultDirectory(string localApplicationDataDirectory) =>
+        Path.GetFullPath(Path.Combine(
+            DesktopMutationJournalPaths.GetSightlineRootDirectory(localApplicationDataDirectory),
+            DiagnosticsDirectoryName));
+
+    public static string ResolveDefaultDirectory() =>
+        ResolveDefaultDirectory(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+    /// <summary>
+    /// Resolves the diagnostics directory for an optional host override
+    /// directory. A supplied override must be fully qualified; it skips
+    /// fixed-root validation (test seam only) but is never reinterpreted as a
+    /// relative path. A null/blank override resolves to the fixed default.
+    /// </summary>
+    public static string ResolveDirectory(string? overrideDirectory, string localApplicationDataDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideDirectory))
+        {
+            if (!Path.IsPathFullyQualified(overrideDirectory))
+                throw new ArgumentException("Diagnostics directory override must be fully qualified.", nameof(overrideDirectory));
+            return Path.GetFullPath(overrideDirectory);
+        }
+
+        return ResolveDefaultDirectory(localApplicationDataDirectory);
+    }
+}
+
 public sealed class BoundedDiagnosticFileSink : IAsyncDisposable
 {
     private sealed class WriterState

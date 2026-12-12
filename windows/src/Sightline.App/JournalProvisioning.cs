@@ -1,6 +1,4 @@
 using System.IO;
-using System.Security.AccessControl;
-using System.Security.Principal;
 using Sightline.Core;
 
 namespace Sightline.App;
@@ -72,8 +70,8 @@ internal static class JournalProvisioningService
             Directory.CreateDirectory(journalDirectory);
             if (usedOverride && DesktopMutationJournalPaths.DirectoryHasAnyPreexistingEntry(journalDirectory))
                 return RefusedOverride(pendingFilePath, journalDirectory);
-            if (IsReparsePoint(journalDirectory) ||
-                (!usedOverride && IsReparsePoint(Path.GetDirectoryName(journalDirectory) ?? string.Empty)))
+            if (TrustedDirectoryProvisioning.IsReparsePoint(journalDirectory) ||
+                (!usedOverride && TrustedDirectoryProvisioning.IsReparsePoint(Path.GetDirectoryName(journalDirectory) ?? string.Empty)))
             {
                 return new JournalProvisioning(
                     pendingFilePath, journalDirectory, false,
@@ -81,7 +79,7 @@ internal static class JournalProvisioningService
                     usedOverride);
             }
 
-            if (!TryHardenDirectoryAcl(journalDirectory, out var aclError))
+            if (!TrustedDirectoryProvisioning.TryHardenDirectoryAcl(journalDirectory, out var aclError))
             {
                 return new JournalProvisioning(
                     pendingFilePath, journalDirectory, false,
@@ -104,80 +102,4 @@ internal static class JournalProvisioningService
         new(pendingFilePath, journalDirectory, false,
             "SIGHTLINE_JOURNAL_DIR override directory already exists and is not empty; refusing to provision journal ACLs on a pre-existing directory. Point the override at a new or empty directory; mutations disabled, observation only.",
             true);
-
-    private static bool IsReparsePoint(string directory) =>
-        directory.Length > 0 &&
-        Directory.Exists(directory) &&
-        (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0;
-
-    /// <summary>
-    /// Strips inherited ACEs and grants only the current user's SID full control,
-    /// then re-reads the ACL and refuses anything broader or unverifiable.
-    /// </summary>
-    private static bool TryHardenDirectoryAcl(string directory, out string error)
-    {
-        error = string.Empty;
-        try
-        {
-            var currentUser = WindowsIdentity.GetCurrent().User;
-            if (currentUser is null)
-            {
-                error = "current user SID unavailable";
-                return false;
-            }
-
-            var security = new DirectorySecurity();
-            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-            security.AddAccessRule(new FileSystemAccessRule(
-                currentUser,
-                FileSystemRights.FullControl,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-                PropagationFlags.None,
-                AccessControlType.Allow));
-            new DirectoryInfo(directory).SetAccessControl(security);
-
-            var verify = new DirectoryInfo(directory).GetAccessControl();
-            if (!verify.AreAccessRulesProtected)
-            {
-                error = "inherited ACEs remain";
-                return false;
-            }
-
-            var rules = verify.GetAccessRules(
-                includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier));
-            if (rules.Count == 0)
-            {
-                error = "no ACEs after hardening";
-                return false;
-            }
-
-            foreach (FileSystemAccessRule rule in rules)
-            {
-                if (rule.IdentityReference is not SecurityIdentifier sid)
-                {
-                    error = "unverifiable ACE identity";
-                    return false;
-                }
-
-                if (rule.AccessControlType != AccessControlType.Allow)
-                {
-                    error = "deny ACE present";
-                    return false;
-                }
-
-                if (!sid.Equals(currentUser))
-                {
-                    error = "non-owner ACE remains";
-                    return false;
-                }
-            }
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            error = ex.GetType().Name;
-            return false;
-        }
-    }
 }

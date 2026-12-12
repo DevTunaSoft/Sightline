@@ -401,6 +401,42 @@ public sealed class FoundationTests
     }
 
     [Fact]
+    public void Default_diagnostics_directory_is_fixed_under_sightline_local_app_data()
+    {
+        var localAppData = Path.Combine(Path.GetTempPath(), "fake-local-app-data");
+        var resolved = DiagnosticFilePaths.ResolveDefaultDirectory(localAppData);
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(localAppData, "Sightline", "diagnostics")),
+            resolved);
+        Assert.True(DesktopMutationJournalPaths.IsPathUnderSightlineRoot(resolved, localAppData));
+    }
+
+    [Fact]
+    public void Diagnostics_directory_override_must_be_absolute_but_is_otherwise_honored()
+    {
+        var localAppData = Path.Combine(Path.GetTempPath(), "fake-local-app-data");
+        var overrideDirectory = Path.Combine(Path.GetTempPath(), "sightline-test-diagnostics");
+        Assert.Equal(
+            Path.GetFullPath(overrideDirectory),
+            DiagnosticFilePaths.ResolveDirectory(overrideDirectory, localAppData));
+        Assert.Equal(
+            DiagnosticFilePaths.ResolveDefaultDirectory(localAppData),
+            DiagnosticFilePaths.ResolveDirectory(null, localAppData));
+        Assert.Equal(
+            DiagnosticFilePaths.ResolveDefaultDirectory(localAppData),
+            DiagnosticFilePaths.ResolveDirectory("  ", localAppData));
+        Assert.Throws<ArgumentException>(() =>
+            DiagnosticFilePaths.ResolveDirectory("relative-diagnostics-dir", localAppData));
+    }
+
+    [Fact]
+    public void Diagnostics_directory_resolution_rejects_relative_local_app_data()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            DiagnosticFilePaths.ResolveDefaultDirectory("relative-local-app-data"));
+    }
+
+    [Fact]
     public async Task Diagnostic_file_failure_is_isolated_from_application()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sightline-diag-failure-{Guid.NewGuid():N}");
