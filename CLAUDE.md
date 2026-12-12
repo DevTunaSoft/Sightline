@@ -13,7 +13,7 @@ Every factual claim has an ID (for example `R-07`) and a status:
 - **BLOCKED**: cannot be checked in this environment. The reason is given.
 - **STALE**: was true at an earlier commit and is known or suspected to have changed.
 
-Baseline for this dossier: `develop` at `fb8c9ec`, verified on 2026-11-12.
+Baseline for this dossier: `develop` at `fb8c9ec`, verified on 2026-11-12. HEAD at Q8 audit: `bfee2c2` (2026-12-12, local `npm run check` 364/364 PASS; CI success at `6d8a285` run 48936141311, `bfee2c2` run in progress at audit time); dated claims below keep their evidence scopes.
 
 ## 1. Checklists
 
@@ -41,10 +41,10 @@ Baseline for this dossier: `develop` at `fb8c9ec`, verified on 2026-11-12.
 | ID | Claim | Evidence | Status |
 |---|---|---|---|
 | P-01 | Sightline is a local-first visual AI assistant with a browser half and a Windows half. | `docs/HANDOFF.md` and `windows/README.md` | VERIFIED |
-| P-02 | The browser half is a Chrome/Edge Manifest V3 extension, `extension/manifest.json`. | Manifest read; `docs/BROWSER_ACCEPTANCE.md` names Chrome and Edge | VERIFIED for MV3. Edge operation: UNVERIFIED (no Edge run exists). |
+| P-02 | The browser half is a Chrome/Edge Manifest V3 extension, `extension/manifest.json`. | Manifest read; `docs/BROWSER_ACCEPTANCE.md` names Chrome and Edge | VERIFIED for MV3. Edge fixture self-test: PASS 19/19, 2026-12-12 (CDP harness, test-copy manifest; repo manifest unchanged). Live-site Edge use: UNVERIFIED. |
 | P-03 | The planner calls a local model at `http://127.0.0.1:11434`. | `extension/vision-core.js:1` (`LOCAL_API`); `tools/ollama-acceptance.mjs:1` (`API`) | VERIFIED |
 | P-04 | The Windows half targets `net8.0-windows`. | `windows/Directory.Build.props` | VERIFIED |
-| P-05 | `Sightline.App` is an executable project with no UI framework in its project file. | `windows/src/Sightline.App/Sightline.App.csproj` (`OutputType Exe`, no `UseWPF`) | VERIFIED |
+| P-05 | `Sightline.App` is an executable WPF project (Slice 1 approval host, `cb5e8bc`); CLI probes remain headless. | `windows/src/Sightline.App/Sightline.App.csproj` (`OutputType Exe`, `UseWPF true`) | VERIFIED |
 | P-06 | `Sightline.Windows.TestTarget` is a WPF project. | `windows/tests/Sightline.Windows.TestTarget/Sightline.Windows.TestTarget.csproj` (`UseWPF true`) | VERIFIED |
 | P-07 | The Windows layer is experimental and desktop acceptance is pending. | `windows/README.md` status line | VERIFIED (as a documented status) |
 | P-08 | The Windows layer uses FlaUI.UIA3 version 5.0.0. | `windows/src/Sightline.Windows/Sightline.Windows.csproj` | VERIFIED |
@@ -84,14 +84,14 @@ Do not quote a hash from memory. Read it with `git ls-remote`.
 
 | ID | Claim | Evidence | Status |
 |---|---|---|---|
-| G-03 | `develop` is at `fb8c9ec`. | `git ls-remote origin refs/heads/develop` | VERIFIED at verification time. Moves. |
-| G-04 | `main` has 20 commits that `develop` lacks. | `git log --oneline origin/develop..origin/main \| wc -l` = 20 | VERIFIED |
+| G-03 | `develop` is at `bfee2c2`. | `git ls-remote origin refs/heads/develop` = `bfee2c2c0ad…` (2026-12-12) | VERIFIED at Q8 audit. Moves. |
+| G-04 | `main` has 17 commits that `develop` lacks. | `git log --oneline origin/develop..origin/main \| wc -l` = 17 (measured 2026-12-12 after explicit fetch refspec, Appendix A-3) | VERIFIED at Q8 audit. Moves. |
 | G-05 | `a836297` added a 312-line temporary file named `develop` at the repo root. `edc55d2` removed it. | `git show --stat a836297` and `git show --stat edc55d2` | VERIFIED |
 | G-06 | The nine documentation files from `main` were ported in `fa3859d`: `.github/pull_request_template.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/DECISIONS.md`, `docs/DEVELOPMENT_LEDGER.md`, `docs/PROJECT_BRIEF_AND_TAKEOVER.md`, `docs/RELEASE_READINESS.md`, `docs/REQUIREMENTS_AND_ACCEPTANCE.md`, `docs/SOURCE_MAP.md`. | `git show --name-only fa3859d` | VERIFIED |
-| G-07 | PR #8 (Windows process inspection) is open, base `develop`, head `feature/windows-process-inspection-v0`. | `gh api repos/DevTunaSoft/Sightline/pulls/8` | VERIFIED at verification time |
-| G-08 | PR #8 branches from `5f19279`, an older `develop` commit, and its branch has 253 commits that `develop` lacks. | `git merge-base origin/develop origin/pr8` = `5f19279`; `git log --oneline 5f19279..origin/pr8 \| wc -l` = 253 | VERIFIED |
-| G-09 | PR #8's session diff against current `develop` removes approval and journal wiring from `WindowsAutomationSession`. | Observed in this session. | VERIFIED at verification time. STALE if PR #8 is rebased. |
-| G-10 | The rebased port is on `feature/windows-process-inspection-v0-rebased`. It has no CI run. | `git ls-remote` lists the branch; `gh run list --branch feature/windows-process-inspection-v0-rebased` returns nothing | VERIFIED |
+| G-07 | PR #8 (Windows process inspection) is **CLOSED (superseded), not merged** 2026-12-12 (`mergedAt:null`); content selectively ported to `develop` in `b894539`. | `gh pr view 8`; HANDOFF.md PR #8 entry | VERIFIED |
+| G-08 | PR #8 branches from `5f19279`, an older `develop` commit, and its branch has 253 commits that `develop` lacks. | `git merge-base origin/develop origin/pr8` = `5f19279`; `git log --oneline 5f19279..origin/pr8 \| wc -l` = 253 | VERIFIED (historical, pre-closure). Obsolete after G-07; do not rebase or reopen. |
+| G-09 | PR #8's session diff against current `develop` removes approval and journal wiring from `WindowsAutomationSession`. | Observed in this session. | VERIFIED at verification time. Hazard avoided: PR not merged; port `b894539` preserves approval/journal wiring (HANDOFF.md). |
+| G-10 | The rebased port is on `feature/windows-process-inspection-v0-rebased`, superseded and unmerged (see G-07). It has no CI run. | `git ls-remote` lists the branch; `gh run list --branch feature/windows-process-inspection-v0-rebased` returns nothing | VERIFIED (historical) |
 | G-11 | Other remote branches exist: `feature/windows-foundation-v0` and `feature/windows-window-discovery-v0`. Their content and status were not reviewed. | `git ls-remote origin` | VERIFIED that they exist. Content: UNVERIFIED. |
 
 ### 3.3 Branch rules
@@ -101,7 +101,7 @@ Do not quote a hash from memory. Read it with `git ls-remote`.
 - Do not merge `main` into `develop` wholesale. Port single files or docs only after review, and name the source commit.
 - Do not discard or rewrite main-only history.
 - Do not create duplicate branches or PRs. Check first (A-5).
-- Do not merge PR #8 as-is (G-09).
+- Do not reopen or wholesale-merge PR #8 or its rebased branch; both superseded by the `b894539` port (G-07–G-09).
 - Experiment branches get a clearly named prefix, and the operator must be told the name.
 - Never touch a branch the operator did not name, other than `develop`.
 
@@ -138,8 +138,8 @@ Claude-Session: <session URL, if the operator gives one>
 
 | ID | Claim | Evidence | Status |
 |---|---|---|---|
-| T-01 | `npm run check` exits 0 with 307 tests passing and 0 failing. | Re-run during verification: `# tests 307`, `# pass 307`, `# fail 0`, exit 0 | VERIFIED at `fb8c9ec` |
-| T-02 | The repo has 37 Node test files under `tests/`. | `ls tests/*.test.js \| wc -l` | VERIFIED |
+| T-01 | `npm run check` exits 0 with 364 tests passing and 0 failing. | Re-run at `bfee2c2` in Q8 pass: `# tests 364`, `# pass 364`, `# fail 0`, exit 0 (Node 22.24.0). CI success at `6d8a285` (run 48936141311). Re-measure after merges. | VERIFIED at `bfee2c2` |
+| T-02 | The repo has 41 Node test files under `tests/`. | `ls tests/*.test.js \| wc -l` | VERIFIED |
 | T-03 | Every extension module is named in the `check` script. | Script comparison in this session: unchecked list was empty | VERIFIED |
 | T-04 | Node 22 is used in the sandbox and in CI. | `node -v` = v22.23.4; `.github/workflows/ci.yml` sets Node 22 | VERIFIED |
 | T-05 | There are no npm dependencies. | `package.json` has empty `dependencies` and `devDependencies` | VERIFIED |
@@ -215,9 +215,9 @@ These protect users. Weakening any of them needs an explicit operator decision a
 | S-12 | Windows password reads fail closed. | `windows/src/Sightline.Windows/FlaUiActionExecutor.cs:135` (`Safe(() => element.Properties.IsPassword.Value, true)`) | VERIFIED |
 | S-13 | The debugger path is opt-in. `useDebuggerClicks` defaults to false. | `extension/browser-task-runner.js` option default | VERIFIED |
 | S-14 | The debugger path attaches only to the approved task tab, validates coordinates, and always detaches. | `extension/cdp-input.js` (`TAB_NOT_APPROVED`, `BAD_COORDINATES`, `finally` detach); tests in `tests/cdp-input.test.js` | VERIFIED |
-| S-15 | The debugger path clicks only after two locates agree on the same point. | `extension/browser-task-runner.js` (`debuggerClickApproved`); `extension/click-point-core.js`; `tests/debugger-click-runner.test.js` | VERIFIED |
+| S-15 | The debugger path clicks only after two locates agree on the same point and a third locate immediately before dispatch agrees (`browser-task-runner.js:190-194`, `6a37b56`). | `extension/browser-task-runner.js` (`debuggerClickApproved`); `extension/click-point-core.js`; `tests/debugger-click-runner.test.js` | VERIFIED |
 | S-16 | The debugger path does not hide any browser banner, and no Chrome flag that suppresses it is used. | `grep -rn "silent-debugger" extension tools` returns nothing | VERIFIED that the repo does not suppress it. Whether Chrome shows a banner: see S-17. |
-| S-17 | Chrome shows a "debugging this browser" banner while an extension is attached. | Observed on Chrome 157.0.8103.79 during the installed-browser acceptance run on 2026-11-21: no banner appeared while a debugger click was dispatched. | VERIFIED: no banner shown in this Chrome version. Older or other Chromium builds may differ; re-test before relying on it. |
+| S-17 | Chrome **may** show a debugging banner while an extension is attached; suppression is never used (S-16). | Observed on Chrome 157.0.8103.79 during the installed-browser acceptance run on 2026-11-21: no banner appeared while a debugger click was dispatched. | VERIFIED: no banner shown in this Chrome version. Older or other Chromium builds may differ; re-test before relying on it. |
 | S-18 | The release audit allowlists exactly `sidePanel`, `activeTab`, `debugger`, `scripting`, `storage`. | `tools/release-audit.mjs:32` | VERIFIED |
 | S-19 | The only URL literal exception is the OOXML namespace prefix `http://schemas.openxmlformats.org/`. | `tools/release-audit.mjs:79` | VERIFIED |
 | S-20 | The Ollama acceptance script rejects cloud-tagged models. | `tools/ollama-acceptance.mjs:2` (`CLOUD_TAG`), lines 53 and 75 | VERIFIED |
@@ -230,11 +230,11 @@ These protect users. Weakening any of them needs an explicit operator decision a
 
 ### 7.1 Browser runtime
 
-Every module in `extension/`, grouped by role. All 32 top-level `.js` files are listed. Run Appendix A, check A-8, to confirm the list has not drifted.
+Every module in `extension/`, grouped by role. All 33 top-level `.js` files are listed. Run Appendix A, check A-8, to confirm the list has not drifted.
 
 | Group | Modules | Role |
 |---|---|---|
-| Extension shell | `background.js`, `panel.html`, `panel.js`, `agent-panel.js`, `manifest.json` | Lifecycle, side panel, and the panel UI. |
+| Extension shell | `background.js`, `panel.html`, `panel.js`, `agent-panel.js`, `panel-settings.js`, `manifest.json` | Lifecycle, side panel, and the panel UI. |
 | Page runtime | `page-agent.js`, `page-agent-bootstrap.js` | Runs in the page. Handles `SIGHTLINE_PING`, `SIGHTLINE_OBSERVE`, `SIGHTLINE_EXECUTE`, and `SIGHTLINE_LOCATE`. Holds the single pending confirmation. The bootstrap sets it up. |
 | Observation | `page-observer.js`, `page-observer-core.js`, `ref-registry.js` | Bounded semantic snapshots, refs, sensitive-field detection. |
 | Action protocol | `action-protocol.js`, `action-executor-core.js`, `dom-action-adapter.js` | Validates actions, runs them through an adapter, returns receipts, and maps aborts and failures to codes. The DOM adapter refuses sensitive targets. |
@@ -249,7 +249,7 @@ Every module in `extension/`, grouped by role. All 32 top-level `.js` files are 
 | Acceptance | `browser-self-test.js`, `local-ai-self-test.js`, `yahoo-readiness.js` | Self-tests for installed plumbing, the local model, and Yahoo page readiness. |
 | Opt-in extras | `export-core.js`, `collect-core.js`, `research-core.js`, `cdp-input.js`, `click-point-core.js` | IP extraction and `.xlsx` writer; cross-page collector; redacted research queries; debugger input; click-point validation. |
 
-Remaining modules not in the groups above: none. Count check: 32.
+Remaining modules not in the groups above: none. Count check: 33.
 
 ### 7.2 Flow of one action
 
@@ -257,11 +257,11 @@ Remaining modules not in the groups above: none. Count check: 32.
 2. The planner proposes one action that refers to a ref in that snapshot.
 3. The page agent validates the action, re-observes the live page, checks that the ref and snapshot still match, and runs the gate.
 4. If confirmation is needed, the page agent returns `CONFIRMATION_REQUIRED` with the target, risk, and a `confirmationKey`. The runner asks the operator. The binding that checks the key against the action is held inside the page agent (`confirmationBinding` in `extension/page-agent.js`), not returned to the runner.
-5. If the operator confirms and the opt-in debugger path is on, a click goes through `debuggerClickApproved`: two locates must agree and pass `click-point-core`, then `cdp-input` clicks. Otherwise the page agent runs the confirmed action.
+5. If the operator confirms and the opt-in debugger path is on, a click goes through `debuggerClickApproved`: two locates agree, a third pre-dispatch locate agrees, `cdp-input` clicks, then the runner re-observes and requires a structural effect (else `NO_VERIFIED_EFFECT`/`UNKNOWN_EFFECT`, `browser-task-runner.js:205-221`). Otherwise the page agent runs the confirmed action.
 6. After execution, the runner runs the skill's independent effect check, if one applies.
 7. The checkpoint and timeline update. The loop stops on done, a limit, cancellation, or an unrecoverable error.
 
-Verification note: the debugger path's receipt reports `ok: true` once input is dispatched. It does not check the page afterward. Same as page-script clicks today. See the open items in section 9.
+Verification note: the debugger path re-observes after dispatch and reports `ok: true` only with a verified structural effect; otherwise `NO_VERIFIED_EFFECT` (or `UNKNOWN_EFFECT` when dispatch itself is unconfirmable). Implemented `5b7154b`; live-browser verification is X-02.
 
 ### 7.3 Windows runtime
 
@@ -269,7 +269,7 @@ Verification note: the debugger path's receipt reports `ok: true` once input is 
 |---|---|---|
 | `windows/src/Sightline.Core` | Contracts (`Actions.cs`, `Observation.cs`) and core logic. Defines `SightlineErrorCode.UnknownEffect`. | VERIFIED by file presence and grep |
 | `windows/src/Sightline.Windows` | FlaUI UI Automation integration. `FlaUiActionExecutor` (see W-01 to W-05). | VERIFIED |
-| `windows/src/Sightline.App` | Executable. No UI framework configured (P-05). | VERIFIED |
+| `windows/src/Sightline.App` | Executable WPF host (Slice 1, `cb5e8bc`); CLI probes headless. Interactive GUI acceptance NOT RUN. | VERIFIED |
 | `windows/tests/Sightline.Core.Tests` | Core tests. | VERIFIED |
 | `windows/tests/Sightline.Windows.Tests` | Windows safety-layer tests. | VERIFIED |
 | `windows/tests/Sightline.Windows.Acceptance` | Acceptance tests for the desktop path. `Program.cs`. | VERIFIED |
@@ -299,18 +299,18 @@ Verification note: the debugger path's receipt reports `ok: true` once input is 
 
 | ID | Gap | Status |
 |---|---|---|
-| X-01 | Debugger clicks have no outcome check after dispatch. A click that lands on the wrong element still reports success. | OPEN |
-| X-02 | Debugger clicks have not run in Chrome. Tests use fake browser objects. | BLOCKED on a Chrome run |
-| X-03 | Installed-browser acceptance (section 10) completed on Chrome 157.0.8103.79 on 2026-11-21: all 20 checks PASS (SELF_TEST_PASS). Edge run still pending. | VERIFIED in Chrome; Edge UNVERIFIED |
-| X-04 | Live Ollama acceptance passed on 2026-11-21 with `hf.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF:Q4_K_M`: image inference returned 38 characters in 17894 ms. | VERIFIED |
+| X-01 | Debugger clicks verify outcome after dispatch: re-observe (up to 4 attempts), require `hasTargetStructuralEffect`, else `NO_VERIFIED_EFFECT` (`browser-task-runner.js:205-221`, `5b7154b`); post-dispatch errors `UNKNOWN_EFFECT` (:203). | FIXED in code; fake-browser tests PASS; live check NOT RUN (X-02) |
+| X-02 | No recorded outcome-verified live debugger click in an installed browser. A default-off live fixture probe exists (`46d80be`, Spike B) and one dispatch was observed in Chrome 157.0.8103.79 for the banner check (S-17) with no retained receipt. | BLOCKED: live fixture run NOT RUN |
+| X-03 | Installed-browser acceptance (section 10) completed on Chrome 157.0.8103.79 (operator, 2026-11-16; `SELF_TEST_PASS`, **19/19** success-path checks — source emits 19, `extension/browser-self-test.js`) and on Edge 158.0.4370.61 on this PC 2026-12-12 (**19/19**, CDP harness, test-copy manifest; repo manifest unchanged). | VERIFIED (fixture self-test, both browsers) |
+| X-04 | Live Ollama acceptance **PASS both origins** on this PC 2026-12-12 (issue #4): Node-origin `tools/ollama-acceptance.mjs` PASS, 38 chars/17783 ms; browser-origin (Edge extension) `LOCAL_AI_SELF_TEST_PASS`, 331 chars/12129 ms after PNG payload fix `68f62f7` (Ollama 0.40.21, SmolVLM2 Q4_K_M). `/api/show` sends both `{model}`/`{name}` (`d5b0f7c`); both bodies accepted live. Exact-ID `OLLAMA_ORIGINS` returned 403 twice while scheme wildcards worked — exact-form anomaly unresolved. | VERIFIED (both origins; exact-origin form UNVERIFIED) |
 | X-05 | Live Yahoo Mail page layout has not been captured. Fixtures match the parser format, not a live page. | UNVERIFIED |
 | X-06 | Windows interactive acceptance passed on 2026-11-22: observed 15 bounded elements and verified SetValue -> Invoke -> result readback. | VERIFIED locally |
-| X-07 | Windows build and tests passed locally on 2026-11-22: .NET 8.0.428, Core 65/65, Windows safety 30/30, interactive acceptance PASS. | VERIFIED locally |
-| X-08 | PR #8 process inspection ported to `develop` as read-only `WindowsProcessInspector`; Windows Release build and Core 65/65 + Windows safety 34/34 (4 new tests) PASS locally. Live process launch/attach and interactive inspector acceptance remain pending. | VERIFIED locally for build/tests; live acceptance UNVERIFIED |
-| X-09 | PR #8 must be rebased or replaced before merge (G-08, G-09). | OPEN, needs operator decision |
+| X-07 | Windows build and tests passed locally on 2026-11-22 and re-verified 2026-12-12 at `bfee2c2`: .NET 8.0.428, Core 78/78, Windows safety 34/34, interactive fixture PASS; WPF GUI Slice 1 build/tests PASS, interactive GUI acceptance NOT RUN. | VERIFIED locally |
+| X-08 | PR #8 process inspection ported to `develop` as read-only `WindowsProcessInspector`; Windows Release build and Core 78/78 + Windows safety 34/34 PASS locally (2026-12-12 re-verified; +4 process-inspection tests in `b894539`). PR #13 component probe exit 0 on this PC is not live launch/attach acceptance: live acceptance remains pending. | VERIFIED locally for build/tests; live acceptance UNVERIFIED |
+| X-09 | PR #8 **CLOSED superseded 2026-12-12, deliberately not merged**; replaced by port `b894539` (G-07–G-09). | RESOLVED |
 | X-10 | The research feature has no search backend. | OPEN, needs operator decision (section 11) |
-| X-11 | The collector, IP extraction, and `.xlsx` writer work in tests. The end-to-end browser flow that uses them is not built. | OPEN |
-| X-12 | The planning model is a local model. Capability on messy real pages is untested. | OPEN, needs a benchmark (section 12, step 6) |
+| X-11 | Collector wired in runner (`browser-task-runner.js:320-346`, `28a4e2c`); panel creates collector and exports `.xlsx` on collection (`extension/agent-panel.js:295,306,324-335`, `181724b`); unit tests PASS (EV-NPM at `bfee2c2`: 364/364). | BUILT in code; live end-to-end run NOT RUN |
+| X-12 | The planning model is a local model. Capability on messy real pages is untested. Synthetic planner benchmark implemented (`192d2d8`, `tools/planner-benchmark.mjs`, exit 0 — prompt-construction microbenchmark, synthetic fixture only). Real-page capability benchmark (20–30 saved pages) NOT RUN. | OPEN (section 12, step 7) |
 
 ## 10. Installed-browser acceptance (Windows, manual)
 
@@ -321,19 +321,7 @@ This checks the real extension in a real browser. It does not use a model.
 3. Choose **Load unpacked**. Select the repository's `extension` folder.
 4. Run `tools\start-browser-acceptance.cmd`. It serves `tests/fixtures/` at `http://127.0.0.1:8765/`.
 5. Open that address in the same browser.
-6. The self-test runs these checks. The names are from `extension/browser-self-test.js`:
-   - Observe fixture
-   - Dedicated localhost fixture
-   - Semantic controls discovered
-   - Sensitive fields redacted
-   - Opaque frame reported
-   - Same-origin frame reported
-   - Top-page search box found, type action succeeded
-   - Search button found, top-page click succeeded
-   - Top-page state change verified
-   - Same-origin iframe controls found, frame metadata present, iframe type succeeded, iframe click succeeded, iframe state change visible
-   - Destructive fixture control found, destructive action requires confirmation
-   - Cross-origin fixture link found, cross-origin link requires confirmation
+6. The self-test emits **19 success-path assertions**; names are in `extension/browser-self-test.js:41-102`. `Observe fixture` appears only on the observe-failure path (:31).
 7. The self-test returns `SELF_TEST_WRONG_PAGE` and takes no action unless the active page is the fixture on `localhost` or `127.0.0.1`.
 
 Record each check as PASS, FAIL, or BLOCKED. Do not mark the whole procedure PASS from a partial run. The debugger click path is not in this self-test. Test it as a separate step on the same fixture.
@@ -345,22 +333,22 @@ Record each check as PASS, FAIL, or BLOCKED. Do not mark the whole procedure PAS
 - Adding a UI setting for debugger clicks, or changing its default (S-13).
 - Changing the Yahoo count or destructive-scope rule (S-04, S-05).
 - Porting main-only commits beyond the nine documentation files (G-06).
-- Merging or closing PR #8, or replacing it with the rebased branch (G-07 to G-10).
+- Reopening PR #8 or merging its rebased branch (closed superseded, G-07–G-10).
 - Adding an npm dependency (T-05) or an extension permission (S-18).
 - Enabling any cloud-model path (S-20, S-24).
 
 ## 12. Next work, in order
 
 1. Confirm the baseline: fetch (G-02), `npm run check` (T-01), latest CI (C-05).
-2. Run the installed-browser acceptance (section 10) and record each check.
-3. Test whether Chrome shows the debugging banner, and record the result, which resolves S-17.
-4. Add a panel setting for debugger clicks, off by default, with a label that matches what step 3 shows. Test it. Do not change the default.
+2. Re-run the installed-browser acceptance (section 10) after merges touching `extension/` and record each check. Fixture self-test done: Chrome 19/19, Edge 19/19 (X-03).
+3. Done 2026-11-21: no banner observed on Chrome 157.0.8103.79 (S-17, `22c95f6`). Re-test only on Chrome version change.
+4. Done in code: panel debugger-clicks toggle, off by default (`3f7f792`; settings persist via `aab1264`), label hedged 'may show a banner' (S-17). Live test NOT RUN (X-02). Do not change the default.
 5. Run the debugger click path on the local fixture in Chrome. Record the result.
-6. Add an outcome check after debugger clicks (X-01).
-7. Decide the planning-model question with the operator (section 11). Benchmark the general task loop on 20–30 saved real pages.
-8. Build the browser task flow end to end: open a URL, search, follow results across pages, collect IP addresses, export a workbook (X-11).
+6. Done in code (`5b7154b`, X-01). Remaining: live verification in an installed browser (step 5 / X-02).
+7. Decide the planning-model question with the operator (section 11). Synthetic planner benchmark done (`192d2d8`). Benchmark the general task loop on 20–30 saved real pages — NOT RUN.
+8. Done in code (X-11: collector + workbook export wired in panel/runner). Remaining: live end-to-end run with a real model and real pages — NOT RUN.
 9. Widen site coverage beyond Yahoo Mail only after step 7 passes.
-10. Windows: verify the rebased process-inspection branch in CI, then the approval and journal production paths, then desktop acceptance on a real machine.
+10. Windows: rebased branch obsolete (X-09). GUI Slice 1 host merged (`cb5e8bc`/`280044f`; build/tests PASS). Remaining: interactive GUI acceptance vs WPF test target (NOT RUN), then real-app desktop acceptance; installer is Q9.
 
 ## 13. How to work
 
@@ -387,7 +375,7 @@ Record each check as PASS, FAIL, or BLOCKED. Do not mark the whole procedure PAS
 - **No .NET in the sandbox** (W-07). Do not claim a local C# build.
 - **Interactive checks need a desktop.** Chrome and WPF/UI Automation results cannot come from this sandbox.
 - **Live pages differ from fixtures** (X-05).
-- **Stale numbers.** A recommendation text the operator pasted in an earlier session cited eight JavaScript failures and 17 main-only commits. Those figures are out of date and are not in `docs/HANDOFF.md`. Current: 307 tests passing (T-01), 20 main-only commits (G-04).
+- **Stale numbers.** A recommendation text the operator pasted in an earlier session cited eight JavaScript failures and 17 main-only commits. Those figures are out of date and are not in `docs/HANDOFF.md`. Current: 364 tests passing (T-01 at `bfee2c2`), 17 main-only commits (G-04).
 
 ## Appendix A. Re-verification commands
 
@@ -451,3 +439,4 @@ command -v dotnet || echo "no dotnet"
 
 - Dossier rewritten on 2026-11-12 after a verification pass against `fb8c9ec`. Corrections from the earlier draft: Windows UI framework (P-05, P-06), safety levels for "Empty Trash" and "Delete permanently" (S-02), the main-only commits (G-05), PR #8 branch size (G-08), the approval window (five minutes), the vision endpoint location (P-03), and the stale-number attribution (section 14).
 - The debugging-banner claim was downgraded from fact to UNVERIFIED (S-17) after the Chrome debugger reference was found silent on it.
+- Q8 truth pass 2026-12-12 at `bfee2c2`: corrected X-01/X-02/X-03/X-04/X-07/X-09/X-11/X-12, S-15/S-17, T-01/T-02, G-03–G-10, P-02/P-05 and section 12 steps to code/commit evidence (JS 364/364 measured this pass; Core 78/78, safety 34/34 per HANDOFF); 20→19 self-test check count.

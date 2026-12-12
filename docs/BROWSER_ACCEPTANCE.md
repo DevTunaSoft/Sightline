@@ -21,6 +21,20 @@ It checks:
 
 The self-test refuses to execute actions unless the active page is the Sightline fixture on `localhost` or `127.0.0.1`.
 
+## Recorded results
+
+- Chrome 157.0.8103.79: `SELF_TEST_PASS` 19/19 success-path checks (operator run 2026-11-16).
+- Edge 158.0.4370.61 on Windows 11 (this PC): `SELF_TEST_PASS` 19/19, 2026-12-12, via CDP harness with a test-copy manifest adding only the localhost fixture host permission (repository manifest unchanged; `docs/TASK_QUEUE.md` DONE-EVIDENCE).
+
+This self-test does **not** exercise debugger clicks (X-02: live run NOT RUN), Ollama, or Yahoo.
+
+## Recorded results
+
+- Chrome 157.0.8103.79: `SELF_TEST_PASS` 19/19 success-path checks (operator run 2026-11-16).
+- Edge 158.0.4370.61 on Windows 11 (this PC): `SELF_TEST_PASS` 19/19, 2026-12-12, via CDP harness with a test-copy manifest adding only the localhost fixture host permission (repository manifest unchanged; `docs/TASK_QUEUE.md` DONE-EVIDENCE).
+
+This self-test does **not** exercise debugger clicks (X-02: live run NOT RUN), Ollama, or Yahoo.
+
 ## Windows: easiest path
 
 1. Install Node.js 20+ if it is not already installed.

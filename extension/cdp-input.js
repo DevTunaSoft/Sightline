@@ -1,7 +1,8 @@
 // Trusted input through Chrome's debugger API (Chrome DevTools Protocol).
 // Used only for visible, user-approved actions on the approved task tab.
-// Chrome shows its "started debugging this browser" banner while attached;
-// this module never hides it and never attaches to tabs it was not given.
+// Chrome may show a "started debugging this browser" banner while attached
+// (none observed on Chrome 157.0.8103.79, 2026-11-21 — CLAUDE.md S-17);
+// this module never hides or suppresses it and never attaches to tabs it was not given.
 const CDP_VERSION = '1.3';
 
 export class CdpInputError extends Error {

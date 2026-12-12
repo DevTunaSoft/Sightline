@@ -8,7 +8,7 @@ Sightline is a local-first Windows visual AI assistant with a Chrome/Edge Manife
 - `npm run check`: 322 pass / 0 fail, exit 0.
 - Windows automated: .NET 8.0.428, Core 65/65, Windows safety 30/30, resource probe PASS.
 - Windows interactive acceptance: PASS (observed 15 bounded elements; SetValue -> Invoke -> result readback).
-- Chrome installed acceptance: PASS (20/20 checks, Chrome 157.0.8103.79).
+- Chrome installed acceptance: PASS (19/19 success-path checks, Chrome 157.0.8103.79).
 - Ollama acceptance: PASS with `hf.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF:Q4_K_M` (38 chars, 17894 ms).
 - CI on `develop`: latest run success (verify exact SHA before claiming).
 

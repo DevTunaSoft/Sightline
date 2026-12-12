@@ -14,7 +14,7 @@
 - Debugger click path (opt-in) with outcome verification.
 - Panel toggle for debugger clicks and IP workbook export.
 - Windows UIA observer/executor, approval, mutation journal, focus, diagnostics.
-- Chrome installed acceptance: 20/20 PASS.
+- Chrome installed acceptance: 19/19 PASS (success-path checks).
 - Ollama acceptance: PASS with SmolVLM2-2.2B GGUF.
 - Windows build/tests/interactive acceptance: PASS.
 - Node suite: 322 pass / 0 fail.

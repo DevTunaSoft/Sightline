@@ -47,8 +47,8 @@ For actual persistent, sequential **OpenCode runs while the PC is on and the ter
 6. Update `docs/HANDOFF.md` (cumulative log), `docs/DEVELOPMENT_LEDGER.md`, feature status, roadmap, user manual, and evidence links as needed. Commit focused, verified work, keep protected/integration branch rules.
 7. Continue immediately with the next independent task. Escalate only genuine blocker or security/consequential choice.
 
-## Current reference snapshot (must recheck; 2026-11-21 local)
+## Current reference snapshot (must recheck; 2026-12-12 local)
 
-Repository: `DevTunaSoft/Sightline`. Default branch `main`; active engineering branch `develop`. At observation: `develop=b383254451d9ebb47d7243cb300301773dadd92e`, `main=edc55d2b14834d5b59c080a1015fbf5a897ffb24`. CI for `develop` SHA `b383254`: run `44970795121` **PASS**. PR #8 still open; stale process-inspection branch must be reconciled with the rebased version, not merged blindly. Issue #9 remains an audit tracker, not proof all 35 findings reproduce. All these values can change.
+Repository: `DevTunaSoft/Sightline`. Default branch `main`; active engineering branch `develop`. At observation: `develop=bfee2c2c0ad55734184f17c9d06e0e11ac377864`, `main=edc55d2b14834d5b59c080a1015fbf5a897ffb24`. CI for `develop` SHA `6d8a285`: run `48936141311` **PASS** (`bfee2c2` run in progress at observation). PR #8 **CLOSED superseded, not merged**; process inspection ported to `develop` in `b894539` — do not reopen or merge its stale branches wholesale. Issue #9 remains an audit tracker, not proof all 35 findings reproduce. All these values can change.
 
 **Do not ask permission for ordinary development. Do not suspend execution to request another prompt when another safe task is ready.**
