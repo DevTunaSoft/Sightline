@@ -4,6 +4,17 @@ The [V3 Master Engineering Handoff](handoff/SIGHTLINE_MASTER_HANDOFF_V3_2026-11-
 
 # Sightline Engineering Handoff
 
+### 2026-12-12 — Chrome PASS (DOM self-test + live debugger click); shadow observer merged
+
+**Chrome installed and verified on this PC:** winget hash mismatch persisted after source update; interactive enterprise installer errored `INVALID_OPTION`; resolved via direct official MSI (`googlechromestandaloneenterprise64.msi`, 177,098,752 B, Authenticode Valid/Google LLC) elevated install exit 0 → **Chrome 159.0.8154.59**. Note: Chrome 159 ignores `--load-extension`; extension loaded via CDP `Extensions.loadUnpacked` (same path-derived ID `adlbpbo…` as Edge test copy).
+- **Installed-browser DOM self-test: PASS 19/19** (`SELF_TEST_PASS`, 13 controls incl. new probe button; same CDP harness/test-copy caveats as Edge).
+- **Live debugger-click fixture check (Spike B, X-02): PASS `DEBUGGER_CLICK_PASS` in headless Chrome** — guard → probe found → `CONFIRMATION_REQUIRED` → confirmation consulted → `attach>mousePressed>mouseReleased>detach` → structural effect verified (probe removed) → receipt `{ok:true, changed:true, method:'debugger-click'}`. Headful attempts failed `NO_VERIFIED_EFFECT` with probe intact: root cause isolated to environment — fixture tab `visibilityState: hidden` (occluded headful window) drops CDP input; headless=new reports `visible` and the identical production path passes. No Sightline code defect found (manual CDP variants reproduced the drop; locate point verified via `elementFromPoint`). Banner observation in headful remains UNVERIFIED (attach occurred while occluded); prior S-17 observation (none on Chrome 157) unchanged.
+- **Shadow-DOM observer Slice 1 merged** (`2f3f310`, merge `bfee2c2`): open-root segment traversal within existing budgets, `snapshot.shadow` inventory fail-closed on depth/budget skips, root-scoped labelledby fixes; focused 113/113, full check then 364/364. Real-browser shadow behavior still UNVERIFIED (fake-DOM tests only); closed roots documented unobservable.
+
+**Counts at `bfee2c2`:** JS 364/364 PASS, Core 78/78, Windows safety 34/34 (Q8 docs pass re-measures at its HEAD).
+
+**Next:** GUI interactive acceptance vs WPF test target (main lane); Q8 truth-pass lane running; installer Q9 after GUI interactive verdict (Inno not installed — spike PASS: fx-dep publish 2.446 MiB needs .NET Desktop Runtime 8 x64; single-file 155 MiB rejected).
+
 ### 2026-12-12 — Follow-up: Edge PASS recorded; panel/observer/GUI integrated; Ollama issue #4 PASS (both origins)
 
 **Edge self-test (resolves "running at write time" below): PASS 19/19** — `SELF_TEST_PASS` on Edge 158.0.4370.61 via CDP harness (isolated profile, test-copy manifest adding only localhost fixture host permission; repository manifest unchanged; unmodified repo self-test logic). Per-check lines: fixture guard, 12 controls discovered, sensitive redacted, opaque+same-origin frames, type/click + state verified, iframe type/click/state, destructive + cross-origin confirmation gates.

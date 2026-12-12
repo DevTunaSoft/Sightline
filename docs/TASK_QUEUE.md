@@ -40,6 +40,13 @@ evidence (command, exit code, counts, commit SHA, CI run where pushed).
 
 ## Status update 2026-12-12 (later same day — supersedes RUNNING snapshot above)
 
+- **Later still:** Chrome 159 installed (direct MSI; winget hash broken);
+  Chrome DOM self-test PASS 19/19; Spike B live debugger check PASS
+  (`DEBUGGER_CLICK_PASS`, headless — headful occlusion drops CDP input,
+  environment artifact documented in HANDOFF). Shadow Slice 1 merged
+  (`bfee2c2`, JS 364/364). Q8 docs lane running. GUI interactive acceptance
+  is the next main-lane item; Q9 installer spike PASS (fx-dep 2.446 MiB).
+
 - **Merged & verified:** Q-PANEL (`833a854`), Q-OBS (`c2a44fa`), Q-GUI code
   (`280044f`; interactive GUI acceptance NOT RUN — now main-lane Q4), Spike B
   code (`f8f67dc`; live run pending). JS **349/349**, Core **78/78**, safety **34/34**.
