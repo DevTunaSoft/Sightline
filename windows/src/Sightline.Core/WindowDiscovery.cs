@@ -4,7 +4,8 @@ public sealed record WindowDiscoveryOptions(
     int MaxWindows = 128,
     int MaxTitleChars = 256,
     bool VisibleOnly = true,
-    bool IncludeUntitled = false)
+    bool IncludeUntitled = false,
+    int? ProcessId = null)
 {
     public void Validate()
     {
@@ -12,7 +13,16 @@ public sealed record WindowDiscoveryOptions(
             throw new ArgumentOutOfRangeException(nameof(MaxWindows));
         if (MaxTitleChars is < 1 or > 2048)
             throw new ArgumentOutOfRangeException(nameof(MaxTitleChars));
+        if (ProcessId is < 1)
+            throw new ArgumentOutOfRangeException(nameof(ProcessId));
     }
+
+    /// <summary>
+    /// Pure process filter for discovery callers. A null filter includes
+    /// every process; a non-null filter includes only that process.
+    /// </summary>
+    public bool IncludesProcess(int processId) =>
+        ProcessId is null || ProcessId.Value == processId;
 }
 
 public sealed record DesktopWindowInfo(
@@ -20,7 +30,8 @@ public sealed record DesktopWindowInfo(
     int ProcessId,
     string Title,
     bool IsVisible,
-    bool IsEnabled);
+    bool IsEnabled,
+    string ClassName = "");
 
 public interface IDesktopWindowDiscovery
 {

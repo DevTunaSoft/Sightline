@@ -38,7 +38,29 @@ public sealed class WindowDiscoveryTests
             Assert.True(item.Handle != 0);
             Assert.True(item.ProcessId > 0);
             Assert.InRange(item.Title.Length, 0, 64);
+            Assert.NotNull(item.ClassName);
+            Assert.InRange(item.ClassName.Length, 0, 256);
         });
+
+        // A process filter that matches no live window yields no results
+        // (window process ids are never int.MaxValue).
+        var filtered = discovery.Discover(new WindowDiscoveryOptions(
+            MaxWindows: 32,
+            MaxTitleChars: 64,
+            VisibleOnly: false,
+            IncludeUntitled: true,
+            ProcessId: int.MaxValue));
+        Assert.Empty(filtered);
+
+        // The current process filter admits only its own windows.
+        var ownWindows = discovery.Discover(new WindowDiscoveryOptions(
+            MaxWindows: 32,
+            MaxTitleChars: 64,
+            VisibleOnly: false,
+            IncludeUntitled: true,
+            ProcessId: Environment.ProcessId));
+        Assert.All(ownWindows, item =>
+            Assert.Equal(Environment.ProcessId, item.ProcessId));
     }
 
     [Fact]

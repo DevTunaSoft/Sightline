@@ -7,6 +7,8 @@ namespace Sightline.Windows;
 
 public sealed class Win32WindowDiscovery : IDesktopWindowDiscovery
 {
+    private const int MaxClassNameChars = 256;
+
     public static Win32WindowDiscovery Instance { get; } = new();
     public IReadOnlyList<DesktopWindowInfo> Discover(WindowDiscoveryOptions? options = null)
     {
@@ -15,6 +17,7 @@ public sealed class Win32WindowDiscovery : IDesktopWindowDiscovery
 
         var results = new List<DesktopWindowInfo>(Math.Min(effective.MaxWindows, 64));
         var titleBuffer = new StringBuilder(effective.MaxTitleChars + 1);
+        var classBuffer = new StringBuilder(MaxClassNameChars + 1);
         var stoppedByLimit = false;
 
         bool Callback(nint handle, nint lParam)
@@ -26,6 +29,13 @@ public sealed class Win32WindowDiscovery : IDesktopWindowDiscovery
             if (processId == 0 || processId > int.MaxValue)
                 return true;
 
+            var processIdValue = checked((int)processId);
+
+            // Skip non-matching owners before allocating/copying any title
+            // or class-name strings for windows the caller cannot select.
+            if (!effective.IncludesProcess(processIdValue))
+                return true;
+
             titleBuffer.Clear();
             _ = GetWindowTextW(handle, titleBuffer, titleBuffer.Capacity);
             var title = titleBuffer.ToString();
@@ -33,12 +43,17 @@ public sealed class Win32WindowDiscovery : IDesktopWindowDiscovery
             if (!effective.IncludeUntitled && title.Length == 0)
                 return true;
 
+            classBuffer.Clear();
+            _ = GetClassNameW(handle, classBuffer, classBuffer.Capacity);
+            var className = classBuffer.ToString();
+
             results.Add(new DesktopWindowInfo(
                 Handle: handle.ToInt64(),
-                ProcessId: checked((int)processId),
+                ProcessId: processIdValue,
                 Title: title,
                 IsVisible: IsWindowVisible(handle),
-                IsEnabled: IsWindowEnabled(handle)));
+                IsEnabled: IsWindowEnabled(handle),
+                ClassName: className));
 
             if (results.Count < effective.MaxWindows)
                 return true;
@@ -76,4 +91,10 @@ public sealed class Win32WindowDiscovery : IDesktopWindowDiscovery
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int GetWindowTextW(nint hWnd, StringBuilder lpString, int nMaxCount);
+
+    // Bounded by the caller (capacity MaxClassNameChars + 1, including the
+    // null terminator). Failure returns 0 and leaves the buffer empty,
+    // yielding an empty class name rather than throwing.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetClassNameW(nint hWnd, StringBuilder lpClassName, int nMaxCount);
 }
