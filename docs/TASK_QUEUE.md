@@ -60,6 +60,19 @@ evidence (command, exit code, counts, commit SHA, CI run where pushed).
 - **Next dispatch order:** Q4 GUI interactive → Spike B live → Q-SHADOW integrate →
   Q8 docs truth pass (counts: JS 349, Core 78) → Q9 installer (needs Inno install).
 
+- **Later still (same day):** installer merged minus CI job (`96a2524`; token
+  lacks `workflow` scope — re-add CI job after `gh auth refresh -s workflow`);
+  GUI hardening merged (`29550d1`, Core 98); shadow-live merged + live PASS
+  (`e4fb0af`, JS 368); IPC spike PASS both browsers (Q10 transport proven);
+  real-app scout: Notepad/Explorer PASS, CalculatorApp attach hang FAIL.
+- **RUNNING now:** a11y fixer (P0/P1 GUI fixes) · attach-watchdog fixer
+  (windowless fast-fail + attach timeout) · GUI off-thread UIA fixer (modal
+  Approve hang) · IPC native-host fixer (read-only v1). Floor 4 maintained by
+  cron `aut_269320fe2001Hoo26tfZ0b0hLDLV` (30 s, throttled nudge).
+- **Queued follow-ups:** AFH/UWP window-based discovery; forwarder-pid window
+  resolution; Name-carried value redaction scope; extension native client;
+  installer CI job (workflow scope); GUI acceptance rerun after off-thread fix.
+
 ## QUEUED — dispatch in order as dependencies clear
 
 ### Q1. Chrome installed-browser self-test (issue #3, Chrome half on this PC)

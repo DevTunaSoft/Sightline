@@ -4,6 +4,18 @@ The [V3 Master Engineering Handoff](handoff/SIGHTLINE_MASTER_HANDOFF_V3_2026-11-
 
 # Sightline Engineering Handoff
 
+### 2026-12-12 — Installer/hardening/shadow-live merged; IPC spike PASS; GUI modal hang found (fix lane running)
+
+**Merged & re-verified on develop:** installer v1 (`96a2524`, cherry-pick of `c6aab55` excluding `ci.yml` — push rejected: token lacks `workflow` scope; installer CI job deferred to re-auth/PR follow-up; ISCC compile NOT RUN locally, Inno absent; GUI mutex live-verified by lane) · GUI security hardening (`29550d1`: F1 override non-empty refusal + surfacing, F4 outcome↔status binding, F3 type-only errors, F2 deny clears value, F6 bidi stripping; Core **98/98**) · model-drift cloud regex (`173864c`) · shadow-live verification tooling (`e4fb0af`; **live Chrome PASS** `SHADOW_LIVE_PASS`: s1 + s1/s2 buttons found, sensitive shadow field redacted, canary absent, inventory {total:3,open:3}, not truncated). JS **368/368**, Core 98/98, safety 34/34 at `e4fb0af` (pre-push counts; CI exact-SHA to confirm per push).
+
+**IPC spike (Q10 transport): PASS both browsers** — MV3 extension → `.cmd`-shimmed Node native host, length-prefixed stdio JSON ping→pong in Chrome 159 (CDP `Extensions.loadUnpacked`; `--load-extension` ignored by Chrome) and Edge 158 (`--load-extension`). Host-initiated disconnect observed with shutdown ack; registry spike keys cleaned/verified gone. Implementation lane running (read-only `--native-host` v1).
+
+**Real-app UIA scout:** Notepad PASS (46 elements, not truncated, canary absent), Explorer PASS (153 elements), dead pid PASS (fast exit 1). **Calculator FAIL:** observing windowless `CalculatorApp` pid hangs ≥254 s blocked in FlaUI Attach/GetMainWindow (budget bounds traversal only) — attach-watchdog fixer lane launched (windowless fast-fail + attach timeout). AFH-host observe works but pid-keyed identity misattributes packaged apps (follow-up queued).
+
+**GUI interactive acceptance: IN PROGRESS, one defect open.** STA launch fixed (`83c1660`). UIA drive: refresh/observe/select/SetValue/Review/dialog all work; **Approve execution hangs inside modal dialog** (≥20 s sampled: dialog open, journal never created, target unchanged; console acceptance path passes). Root-cause hypothesis: FlaUI COM marshaling deadlock on modal WPF STA thread. Off-thread execution fix lane launched (guard/hardening follow-up); acceptance reruns after it lands. Q8 docs truth pass merged (`de73cea`, GUI-interactive rows will be refreshed once acceptance passes). Variance lane: 18/18 PASS; allocations stable, elapsed/CPU noisy under concurrent load — do not quote elapsed baselines.
+
+**Next:** GUI off-thread fix integrate + full UIA acceptance (SetValue→Invoke→reconcile→Deny) · attach-watchdog integrate · IPC host integrate · live debugger run in Edge/headful re-verify optional · installer CI job after `gh auth refresh -s workflow` (operator token step) · Q11 long idle soak.
+
 ### 2026-12-12 — Chrome PASS (DOM self-test + live debugger click); shadow observer merged
 
 **Chrome installed and verified on this PC:** winget hash mismatch persisted after source update; interactive enterprise installer errored `INVALID_OPTION`; resolved via direct official MSI (`googlechromestandaloneenterprise64.msi`, 177,098,752 B, Authenticode Valid/Google LLC) elevated install exit 0 → **Chrome 159.0.8154.59**. Note: Chrome 159 ignores `--load-extension`; extension loaded via CDP `Extensions.loadUnpacked` (same path-derived ID `adlbpbo…` as Edge test copy).
