@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  assertModelName, cleanQuestion, normalizeModels, makePayload,
+  DEFAULT_MODEL, assertModelName, cleanQuestion, normalizeModels, makePayload,
   appendObservation, MAX_OBSERVATIONS, pixelsFingerprint, frameDifference, toMarkdown
 } from '../extension/vision-core.js';
 
@@ -25,6 +25,11 @@ test('cloud-tag rejection matches the canonical acceptance/self-test regex', () 
   // exactly as in the acceptance/self-test checks (the previous vision-core
   // suffix (?:$|[/:]) rejected it).
   assert.equal(assertModelName('foo-cloud/bar'), 'foo-cloud/bar');
+});
+test('DEFAULT_MODEL is the documented live-proven SmolVLM2 model', () => {
+  assert.equal(DEFAULT_MODEL, 'hf.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF:Q4_K_M');
+  assert.equal(assertModelName(DEFAULT_MODEL), DEFAULT_MODEL);
+  assert.doesNotMatch(DEFAULT_MODEL, /(?:-cloud|:cloud|\.cloud)(?:$|[-:._])/i);
 });
 test('questions are sanitized and length capped', () => {
   assert.equal(cleanQuestion('  see this  '), 'see this');

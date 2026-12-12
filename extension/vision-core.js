@@ -1,5 +1,5 @@
 export const LOCAL_API = 'http://127.0.0.1:11434';
-export const DEFAULT_MODEL = 'gemma3:4b';
+export const DEFAULT_MODEL = 'hf.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF:Q4_K_M';
 export const MAX_QUESTION = 1400;
 export const MAX_OBSERVATIONS = 100;
 export const MAX_CONTEXT_ITEMS = 5;
