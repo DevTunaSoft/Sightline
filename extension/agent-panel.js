@@ -6,6 +6,7 @@ import { runYahooReadinessCheck } from './yahoo-readiness.js';
 import { saveTaskCheckpoint, loadTaskCheckpoint, clearTaskCheckpoint } from './task-checkpoint.js';
 import { loadPanelSettings, savePanelSettings } from './panel-settings.js';
 import { createIpCollector } from './collect-core.js';
+import { pingNativeCompanion } from './native-bridge.js';
 
 const byId = id => document.getElementById(id);
 const ui = {
@@ -13,9 +14,12 @@ const ui = {
   observe: byId('observePageBtn'), selfTest: byId('browserSelfTestBtn'), yahooReadiness: byId('yahooReadinessBtn'), run: byId('runTaskBtn'), stop: byId('stopTaskBtn'), taskCancel: byId('cancelTaskBtn'),
   progress: byId('agentProgress'), report: byId('exportAgentReportBtn'), card: byId('confirmCard'), text: byId('confirmText'),
   confirm: byId('confirmActionBtn'), cancel: byId('cancelActionBtn'), model: byId('modelSelect'), debuggerClicks: byId('agentDebuggerClicks'),
+  // Optional companion status: absent in older cached panel markup, and
+  // its absence must never break panel startup (see UI guard below).
+  nativeStatus: byId('native-status'), refreshModels: byId('refreshModels'),
 };
 
-const state = { running: false, controller: null, pendingConfirmation: null, resume: null, checkpoint: null, taskId: null, stopIntent: null, lastReport: null };
+const state = { running: false, controller: null, pendingConfirmation: null, resume: null, checkpoint: null, taskId: null, stopIntent: null, lastReport: null, nativeStatusSeq: 0 };
 
 function sync() {
   ui.run.disabled = state.running;
@@ -169,6 +173,32 @@ async function restorePanelSettings() {
   ui.mode.value = settings.mode;
   if (ui.debuggerClicks) ui.debuggerClicks.checked = settings.useDebuggerClicks === true;
   if ([...ui.model.options].some(option => option.value === settings.model)) ui.model.value = settings.model;
+}
+
+// Additional, non-blocking companion check alongside the existing model
+// refresh (panel.js owns that flow and its click handler; this listener
+// runs in parallel and is never awaited by it). One user-triggered ping
+// per Refresh click, no retries/polling, and no settings persistence:
+// companion state is session-only display text. pingNativeCompanion never
+// rejects, but the catch-all maps any surprise to 'unavailable' so this
+// can never break panel startup or a task run. The sequence guard keeps a
+// slower earlier ping from overwriting a newer Refresh result.
+async function refreshNativeCompanionStatus() {
+  const check = ++state.nativeStatusSeq;
+  if (ui.nativeStatus) ui.nativeStatus.textContent = 'Windows companion: checking';
+  try {
+    const result = await pingNativeCompanion({ timeoutMs: 3000 }, chrome);
+    if (check !== state.nativeStatusSeq || !ui.nativeStatus) return;
+    ui.nativeStatus.textContent = result.available
+      ? 'Windows companion: connected'
+      : result.reason === 'connect-native-unavailable'
+        ? 'Windows companion: not installed'
+        : 'Windows companion: unavailable';
+  } catch {
+    if (check === state.nativeStatusSeq && ui.nativeStatus) {
+      ui.nativeStatus.textContent = 'Windows companion: unavailable';
+    }
+  }
 }
 
 async function restoreInterruptedTask() {
@@ -424,7 +454,9 @@ function cancelTask() {
   addProgress('Cancelling', 'Execution cancellation requested; checkpoint will be cleared.');
 }
 
-if (Object.values(ui).some(value => !value)) throw new Error('Sightline browser-agent UI is incomplete.');
+// The companion status span/Refresh hookup is optional (older cached
+// markup may lack it); every core control above remains mandatory.
+if (Object.entries(ui).some(([key, value]) => key !== 'nativeStatus' && key !== 'refreshModels' && !value)) throw new Error('Sightline browser-agent UI is incomplete.');
 ui.observe.addEventListener('click', () => void observePage());
 ui.selfTest.addEventListener('click', () => void runBrowserSelfTest());
 ui.yahooReadiness.addEventListener('click', () => void runYahooReadiness());
@@ -436,6 +468,7 @@ ui.report.addEventListener('click', exportAgentReport);
 ui.confirm.addEventListener('click', () => resolveConfirmation(true));
 ui.cancel.addEventListener('click', () => resolveConfirmation(false));
 ui.mode.addEventListener('change', () => persistPanelSettings({ mode: ui.mode.value }));
+if (ui.refreshModels) ui.refreshModels.addEventListener('click', () => void refreshNativeCompanionStatus());
 if (ui.debuggerClicks) ui.debuggerClicks.addEventListener('change', () => persistPanelSettings({ useDebuggerClicks: ui.debuggerClicks.checked === true }));
 window.addEventListener('pagehide', pauseTask);
 sync();
