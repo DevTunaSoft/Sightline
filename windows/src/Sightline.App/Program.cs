@@ -5,11 +5,11 @@ using Sightline.Core;
 using Sightline.Windows;
 
 /// <summary>
-/// CLI-first entry point. Recognized flags (--resource, --resource-session,
-/// --resource-soak, --component-resource, --observe) run headless exactly as
-/// before; WPF is touched only on the no-arguments path, which launches the
-/// local operator approval console. OutputType stays Exe (console subsystem)
-/// so probe output and exit codes are unchanged.
+/// CLI-first entry point. Recognized flags (--native-host, --resource,
+/// --resource-session, --resource-soak, --component-resource, --observe) run
+/// headless exactly as before; WPF is touched only on the no-arguments path,
+/// which launches the local operator approval console. OutputType stays Exe
+/// (console subsystem) so probe output and exit codes are unchanged.
 /// </summary>
 internal static class Program
 {
@@ -18,6 +18,15 @@ internal static class Program
     // therefore runs ApprovalHost on a dedicated STA thread spawned below.
     private static async Task<int> Main(string[] args)
     {
+        // Native messaging host mode (--native-host): checked BEFORE the GUI
+        // mutex/STA path below. Chrome spawns one short-lived host process per
+        // connection (and kills it on disconnect), so this mode must not
+        // acquire the "Sightline.App" GUI mutex: multiple concurrent hosts are
+        // expected, and each owns a separate read-only automation session.
+        // Trailing args are ignored (some browsers pass an origin argument).
+        if (args.Length >= 1 && args[0] == "--native-host")
+            return await NativeHost.RunAsync();
+
         if (args.Length == 0)
         {
             // GUI single-instance guard (no-args path only; every CLI flag
@@ -185,7 +194,7 @@ internal static class Program
         if (args.Length != 2 || args[0] != "--observe" || !int.TryParse(args[1], out var processId))
         {
             Console.WriteLine("Sightline Windows Foundation v0");
-            Console.WriteLine("Usage: Sightline.App [--observe <process-id> | --resource | --resource-session | --resource-soak | --component-resource <diagnostics|window-discovery|process-inspection>]");
+            Console.WriteLine("Usage: Sightline.App [--native-host | --observe <process-id> | --resource | --resource-session | --resource-soak | --component-resource <diagnostics|window-discovery|process-inspection>]");
             Console.WriteLine("Run with no arguments to open the Windows approval console.");
             return 2;
         }

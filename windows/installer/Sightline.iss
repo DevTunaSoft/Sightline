@@ -9,6 +9,7 @@
 ; Payload contract (produced by tools/build-installer.ps1 under dist\):
 ;   dist\publish-fxdep\*     framework-dependent win-x64 publish -> {app}
 ;   dist\extension-stage\*   staged copy of extension\          -> {localappdata}\Sightline\extension
+;   native-host-manifest.json (this directory, template)        -> {app}\native-host-manifest.json
 ;
 ; v1 scope notes:
 ; - Per-user only (PrivilegesRequired=lowest). No elevation, no machine-wide
@@ -19,8 +20,13 @@
 ;   neither [Files] nor [UninstallDelete] below, and is deliberately not
 ;   listed in a [Dirs] entry either (Inno may remove tracked empty dirs on
 ;   uninstall); Pascal code in CurStepChanged creates it untracked instead.
-; - Native messaging host registration is future work (see the [Registry]
-;   comment near the bottom). v1 writes no registry keys at all.
+; - Native messaging host registration (IPC v1, ADR-009): the installer ships
+;   native-host-manifest.json next to this script into {app} and writes
+;   per-user HKCU Chrome/Edge NativeMessagingHosts keys pointing at it (see
+;   the [Registry] section). Pairing is a required manual step: the template's
+;   placeholders for the installed Sightline.App.exe path and the extension's
+;   allowed_origins ID must be replaced after install (documented below);
+;   until then Chrome/Edge refuse the connection, which fails closed.
 
 #ifndef MyAppVersion
 #error MyAppVersion must be supplied by tools/build-installer.ps1 (/DMyAppVersion=<derived numeric version>). Derive it from package.json; do not hand-edit a version number into this .iss file.
@@ -76,6 +82,12 @@ Source: "..\..\dist\publish-fxdep\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags
 ; disposable program copy: the uninstaller removes the tracked files (and
 ; the [UninstallDelete] entry below removes the leftover directory).
 Source: "..\..\dist\extension-stage\*"; DestDir: "{localappdata}\Sightline\extension"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Native messaging host manifest TEMPLATE (IPC v1, ADR-009). Shipped verbatim
+; into {app}; its "__SIGHTLINE_APP_EXE__" path and
+; "__SIGHTLINE_EXTENSION_ID__" allowed_origins placeholders are the user's
+; post-install pairing step (see the [Registry] comment below). The installer
+; never pretends the placeholders are real values.
+Source: "native-host-manifest.json"; DestDir: "{app}"; Flags: ignoreversion
 ; NOTE: {localappdata}\Sightline\journal is intentionally absent from
 ; [Files]. The installer creates that directory (Pascal code only) and must
 ; never overwrite or delete any pending-mutation journal inside it.
@@ -90,24 +102,32 @@ Name: "{autodesktop}\Sightline"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: 
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch Sightline"; Flags: nowait postinstall skipifsilent unchecked
 
 ; ---------------------------------------------------------------------------
-; Future native messaging host registration -- DISABLED in v1.
+; Native messaging host registration (IPC v1, ADR-009) -- ENABLED.
 ;
-; When the Chrome/Edge native messaging host ships, a per-user [Registry]
-; entry will be added here along these lines (per-user HKCU keys only, no
-; elevation; written only for browsers that are actually present):
+; Per-user HKCU keys only (no elevation), one per browser, named after the
+; host manifest "name" (sightline.windows; the extension connects with
+; chrome.runtime.connectNative("sightline.windows")). Both keys point at the
+; shipped template {app}\native-host-manifest.json and are removed on
+; uninstall (uninsdeletekey). A key for a browser that is not installed is
+; inert, so both are written unconditionally.
 ;
-;   [Registry]
-;   Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.sightline.host"; \
-;     ValueType: string; ValueName: ""; ValueData: "{localappdata}\Sightline\...host.json"; \
-;     Flags: uninsdeletekey
-;   Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.sightline.host"; \
-;     (same manifest path)
-;
-; [Registry] is intentionally absent in v1: no native-host keys are written,
-; and no host manifest is shipped, until the host binary, origin allowlist,
-; and IPC surface are implemented and verified. The matching uninstall
-; cleanup (uninsdeletekey) must be designed together with that change.
+; PAIRING (required, manual, post-install): the shipped manifest is a
+; template. Before Chrome/Edge will connect, the user must:
+;   1. Set "path" to the installed Sightline.App.exe (absolute path with
+;      JSON-escaped backslashes, e.g. the {app} directory above).
+;   2. Set "allowed_origins" to "chrome-extension://<ID>/" using the ID of
+;      the installed Sightline extension (shown on chrome://extensions or
+;      edge://extensions for the copy loaded from
+;      {localappdata}\Sightline\extension). The installer cannot know that
+;      ID: an unpacked extension's ID is derived from its staged path, and
+;      there is no silent CRX install in v1. Do NOT invent one.
+; Until both placeholders are replaced, the browsers refuse the connection
+; and the extension client fails closed -- the honest v1 posture.
 ; ---------------------------------------------------------------------------
+
+[Registry]
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\sightline.windows"; ValueType: string; ValueName: ""; ValueData: "{app}\native-host-manifest.json"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\sightline.windows"; ValueType: string; ValueName: ""; ValueData: "{app}\native-host-manifest.json"; Flags: uninsdeletekey
 
 [UninstallDelete]
 ; Disposable extension copy only. The journal directory
@@ -214,7 +234,7 @@ begin
     CreateDir(ExpandConstant('{localappdata}\Sightline\journal'));
     if not WizardSilent then
     begin
-      MsgBox('Sightline {#MyAppDisplayVersion} is installed.' + #13#10 + #13#10 + 'Next steps:' + #13#10 + '- Start Sightline from the Start menu (or the desktop icon if you created one).' + #13#10 + '- Load the browser extension unpacked: open chrome://extensions or edge://extensions, enable Developer mode, choose "Load unpacked", and select ' + ExpandConstant('{localappdata}\Sightline\extension') + '.' + #13#10 + '- Sightline v1 needs the Microsoft .NET Desktop Runtime 8.0 (x64), which this installer has checked.' + #13#10 + '- A pending mutation journal, if one exists, was preserved untouched. Uninstall never deletes the journal directory.' + #13#10 + '- This is an unsigned alpha build: verify the installer SHA-256 against the published SHA256SUMS.txt. Windows SmartScreen may warn about an unsigned app.', mbInformation, MB_OK);
+      MsgBox('Sightline {#MyAppDisplayVersion} is installed.' + #13#10 + #13#10 + 'Next steps:' + #13#10 + '- Start Sightline from the Start menu (or the desktop icon if you created one).' + #13#10 + '- Load the browser extension unpacked: open chrome://extensions or edge://extensions, enable Developer mode, choose "Load unpacked", and select ' + ExpandConstant('{localappdata}\Sightline\extension') + '.' + #13#10 + '- Pair the native host (one-time): edit ' + ExpandConstant('{app}\native-host-manifest.json') + ' -- set "path" to the installed Sightline.App.exe and "allowed_origins" to chrome-extension://<ID shown for the extension on chrome://extensions or edge://extensions>/ . Until then the browser refuses native-host connections.' + #13#10 + '- Sightline v1 needs the Microsoft .NET Desktop Runtime 8.0 (x64), which this installer has checked.' + #13#10 + '- A pending mutation journal, if one exists, was preserved untouched. Uninstall never deletes the journal directory.' + #13#10 + '- This is an unsigned alpha build: verify the installer SHA-256 against the published SHA256SUMS.txt. Windows SmartScreen may warn about an unsigned app.', mbInformation, MB_OK);
     end;
   end;
 end;

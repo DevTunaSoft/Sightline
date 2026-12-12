@@ -29,7 +29,8 @@ if(!String(manifest.version_name||'').startsWith('0.2.0-alpha')) fail('Manifest 
 if(!String(pkg.version||'').startsWith('0.2.0-alpha')) fail('package.json version must align with 0.2.0-alpha.');
 
 // 'debugger' is used only by extension/cdp-input.js for visible, user-approved actions on the approved task tab. Chrome shows its banner while attached.
-const allowedPermissions=new Set(['sidePanel','activeTab','debugger','scripting','storage']);
+// 'nativeMessaging' connects only to the read-only v1 native host (Sightline.App --native-host, ADR-009): hello/ping/status/observeDesktop, no action messages.
+const allowedPermissions=new Set(['sidePanel','activeTab','debugger','scripting','storage','nativeMessaging']);
 for(const permission of manifest.permissions||[]){
   if(!allowedPermissions.has(permission)) fail(`Unexpected extension permission: ${permission}`);
 }
