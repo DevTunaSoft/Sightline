@@ -38,6 +38,21 @@ evidence (command, exit code, counts, commit SHA, CI run where pushed).
 | Q-CHROME-INSTALL: Chrome install retry | main (bg shell) | `winget source update` + install, fallback per-user `ChromeSetup.exe` | `chrome.exe` found + version recorded |
 | Q-OLLAMA-INSTALL: Ollama install + SmolVLM2 pull | main (bg shell) | winget `Ollama.Ollama`, pull `hf.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF:Q4_K_M` | `ollama list` shows model; server answers `/api/tags` |
 
+## Status update 2026-12-12 (later same day — supersedes RUNNING snapshot above)
+
+- **Merged & verified:** Q-PANEL (`833a854`), Q-OBS (`c2a44fa`), Q-GUI code
+  (`280044f`; interactive GUI acceptance NOT RUN — now main-lane Q4), Spike B
+  code (`f8f67dc`; live run pending). JS **349/349**, Core **78/78**, safety **34/34**.
+- **Q1 Edge half DONE** (PASS 19/19). **Chrome half BLOCKED** on operator
+  clicking Install in the already-launched Google Installer window (+UAC).
+- **Q2 DONE** (Node-origin PASS 38 chars/17783 ms). **Q3 DONE** (browser-origin
+  PASS after PNG defect fix `68f62f7`; 331 chars/12129 ms). Issue #4 evidence complete.
+- **RUNNING now:** Q-SHADOW fixer (open shadow-root observer slice, own worktree);
+  Q4 GUI interactive acceptance (main lane, next); Spike B live run (main lane,
+  needs Chrome install or Edge harness re-run with refreshed test copy).
+- **Next dispatch order:** Q4 GUI interactive → Spike B live → Q-SHADOW integrate →
+  Q8 docs truth pass (counts: JS 349, Core 78) → Q9 installer (needs Inno install).
+
 ## QUEUED — dispatch in order as dependencies clear
 
 ### Q1. Chrome installed-browser self-test (issue #3, Chrome half on this PC)
