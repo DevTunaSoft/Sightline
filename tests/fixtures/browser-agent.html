@@ -7,6 +7,7 @@
     body { font-family: sans-serif; padding: 2rem; }
     .hidden { display: none; }
     .status { padding: 1rem; border: 1px solid #999; margin: 1rem 0; }
+    .debugger-probe { padding: 1rem 1.5rem; font-size: 1.1rem; min-width: 16rem; min-height: 3rem; margin: 1rem 0; }
   </style>
 </head>
 <body>
@@ -33,6 +34,7 @@
   <iframe id="opaque-frame" title="Opaque cross-origin fixture" src="https://example.org/"></iframe>
   <button id="load-more" type="button">Load more messages</button>
   <button id="delete" type="button">Move selected messages to Trash</button>
+  <button id="debugger-probe" class="debugger-probe" type="button">Remove synthetic probe item</button>
   <a id="cross-origin-link" href="https://example.org/">External test link</a>
   <script>
     const status = document.getElementById('status');
@@ -44,6 +46,10 @@
     });
     document.getElementById('delete').addEventListener('click', () => {
       status.textContent = 'Selected messages moved to Trash.';
+    });
+    document.getElementById('debugger-probe').addEventListener('click', (event) => {
+      status.textContent = 'Synthetic probe item removed.';
+      event.currentTarget.remove();
     });
   </script>
 </body>
