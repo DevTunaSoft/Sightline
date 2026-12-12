@@ -6,6 +6,17 @@ using Xunit;
 
 namespace Sightline.Windows.Tests;
 
+// The handle/thread accumulation test measures process-wide counters, so it
+// must not run concurrently with any other test class in the same testhost
+// process (their handle churn otherwise pollutes the delta — observed delta
+// +6 under parallel load vs 3/3 PASS isolated). Serializing via a
+// non-parallel collection fixes the measurement without widening tolerances.
+[CollectionDefinition("ProcessInspectionSerial", DisableParallelization = true)]
+public sealed class ProcessInspectionSerialCollection
+{
+}
+
+[Collection("ProcessInspectionSerial")]
 public sealed class ProcessInspectionTests
 {
     [Fact]
