@@ -1,0 +1,9 @@
+{
+  "name": "sightline.windows",
+  "description": "Sightline read-only native messaging host (IPC v1). PAIRING REQUIRED after install: replace both placeholders below before Chrome/Edge can connect. Set path to the installed Sightline.App.exe (absolute path, JSON-escaped backslashes) and allowed_origins to chrome-extension://<installed extension ID>/. Until then the browsers refuse the connection (fail closed).",
+  "path": "__SIGHTLINE_APP_EXE__",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://__SIGHTLINE_EXTENSION_ID__/"
+  ]
+}
