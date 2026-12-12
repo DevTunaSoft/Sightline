@@ -42,6 +42,7 @@ internal sealed class ApprovalWindow : Window
     private readonly Button _verifiedDidNotButton;
     private readonly Button _discardButton;
     private readonly StackPanel _discardConfirmPanel;
+    private readonly Button _discardCancelButton;
     private readonly Button _discardConfirmButton;
 
     private IReadOnlyList<DesktopWindowInfo> _windows = Array.Empty<DesktopWindowInfo>();
@@ -81,7 +82,7 @@ internal sealed class ApprovalWindow : Window
         AutomationProperties.SetName(explanation, "Console explanation");
 
         _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-        AutomationProperties.SetName(_status, "Status");
+        AutomationProperties.SetAutomationId(_status, "Status");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
 
         _provisioningError = new TextBlock
@@ -91,14 +92,14 @@ internal sealed class ApprovalWindow : Window
             Text = provisioning.Error is null ? string.Empty : "Error: " + provisioning.Error,
             Margin = new Thickness(0, 8, 0, 0)
         };
-        AutomationProperties.SetName(_provisioningError, "Journal provisioning error");
+        AutomationProperties.SetAutomationId(_provisioningError, "Journal provisioning error");
 
         _journalLine = new TextBlock { Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetName(_journalLine, "Journal status");
+        AutomationProperties.SetAutomationId(_journalLine, "Journal status");
 
         // --- Reconciliation panel (startup pending or post-unknown-effect) ---
         _pendingSummary = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetName(_pendingSummary, "Pending record summary");
+        AutomationProperties.SetAutomationId(_pendingSummary, "Pending record summary");
 
         _reobservePendingButton = MakeButton("Re-observe to reconcile", "Re-observe to reconcile");
         _reobservePendingButton.Click += OnReobservePendingClick;
@@ -125,18 +126,21 @@ internal sealed class ApprovalWindow : Window
         _discardConfirmButton.Click += (_, _) => CompletePending(
             MutationJournalCompletionOutcome.DiscardedUnreadable,
             "Discarded: the unreadable pending record was discarded by your explicit confirmation.");
-        var discardCancelButton = MakeButton("Cancel discard", "Cancel discard");
-        discardCancelButton.Click += (_, _) => _discardConfirmPanel.Visibility = Visibility.Collapsed;
-        _discardConfirmPanel.Children.Add(discardWarning);
-        _discardConfirmPanel.Children.Add(discardCancelButton);
-        _discardConfirmPanel.Children.Add(_discardConfirmButton);
-
+        _discardCancelButton = MakeButton("Cancel discard", "Cancel discard");
         _discardButton = MakeButton("Discard unreadable record…", "Discard unreadable record");
+        _discardCancelButton.Click += (_, _) =>
+        {
+            _discardConfirmPanel.Visibility = Visibility.Collapsed;
+            _discardButton.Focus();
+        };
         _discardButton.Click += (_, _) =>
         {
             _discardConfirmPanel.Visibility = Visibility.Visible;
-            _discardConfirmButton.Focus();
+            _discardCancelButton.Focus();
         };
+        _discardConfirmPanel.Children.Add(discardWarning);
+        _discardConfirmPanel.Children.Add(_discardCancelButton);
+        _discardConfirmPanel.Children.Add(_discardConfirmButton);
 
         var unknownLine = new TextBlock { Text = "Unknown effect is not a retry authorization." };
         AutomationProperties.SetName(unknownLine, "Unknown effect warning");
@@ -171,7 +175,7 @@ internal sealed class ApprovalWindow : Window
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 6, 0, 0)
         };
-        AutomationProperties.SetName(_snapshotInfo, "Snapshot information");
+        AutomationProperties.SetAutomationId(_snapshotInfo, "Snapshot information");
 
         // --- Elements ---
         _elementsList = new ListBox { Height = 170 };
@@ -211,10 +215,10 @@ internal sealed class ApprovalWindow : Window
         // --- Summary + review ---
         var summaryHeading = Heading("Action summary", 16);
         _summaryText = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        AutomationProperties.SetName(_summaryText, "Action summary text");
+        AutomationProperties.SetAutomationId(_summaryText, "Action summary text");
         AutomationProperties.SetLabeledBy(_summaryText, summaryHeading);
         _reasonText = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        AutomationProperties.SetName(_reasonText, "Approvable");
+        AutomationProperties.SetAutomationId(_reasonText, "Approvable");
         _reviewButton = MakeButton("Review action…", "Review action");
         _reviewButton.Click += OnReviewClick;
 
@@ -254,10 +258,39 @@ internal sealed class ApprovalWindow : Window
 
         Closed += (_, _) => _approval.Revoke();
 
+        Loaded += (_, _) =>
+        {
+            // Initial focus only (Loaded fires once): pending reconciliation
+            // takes priority when its panel is visible; _windowsList otherwise.
+            if (_pendingPanel.Visibility == Visibility.Visible &&
+                _verifiedHappenedButton.Visibility == Visibility.Visible &&
+                _verifiedHappenedButton.IsEnabled)
+            {
+                _verifiedHappenedButton.Focus();
+            }
+            else if (_pendingPanel.Visibility == Visibility.Visible &&
+                     _discardButton.Visibility == Visibility.Visible &&
+                     _discardButton.IsEnabled)
+            {
+                _discardButton.Focus();
+            }
+            else
+            {
+                _windowsList.Focus();
+            }
+        };
+
         RefreshJournalState();
-        SetStatus(_pendingStatus == PendingMutationReadStatus.None
-            ? "Ready: refresh the window list, then observe a window."
-            : "Blocked: an unresolved previous action must be reconciled before any new action.");
+        if (!_provisioning.Ready)
+        {
+            SetStatus("Observation only — mutations are disabled (journal provisioning failed). You can observe windows, but no action can be approved.");
+        }
+        else
+        {
+            SetStatus(_pendingStatus == PendingMutationReadStatus.None
+                ? "Ready: refresh the window list, then observe a window."
+                : "Blocked: an unresolved previous action must be reconciled before any new action.");
+        }
         UpdateSummary();
     }
 
@@ -692,7 +725,9 @@ internal sealed class ApprovalWindow : Window
 
         if (read.Status == PendingMutationReadStatus.None)
         {
-            _journalLine.Text = JournalLineText("Journal: No unresolved previous action.");
+            _journalLine.Text = JournalLineText(_provisioning.Ready
+                ? "Journal: No unresolved previous action."
+                : "Journal: mutations disabled (journal provisioning failed); observation only.");
             _pendingPanel.Visibility = Visibility.Collapsed;
         }
         else if (read.Status == PendingMutationReadStatus.Readable && read.Summary is { } summary)

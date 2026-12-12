@@ -73,13 +73,14 @@ internal sealed class ApprovalDialog : Window
             TextWrapping = TextWrapping.Wrap
         };
         AutomationProperties.SetName(summary, "Action summary");
+        AutomationProperties.SetLabeledBy(summary, heading);
 
         _countdown = new TextBlock { Text = "2:00 remaining to approve." };
-        AutomationProperties.SetName(_countdown, "Time remaining to approve");
+        AutomationProperties.SetAutomationId(_countdown, "Time remaining to approve");
         AutomationProperties.SetLiveSetting(_countdown, AutomationLiveSetting.Off);
 
         _live = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetName(_live, "Approval announcements");
+        AutomationProperties.SetAutomationId(_live, "Approval announcements");
         AutomationProperties.SetLiveSetting(_live, AutomationLiveSetting.Polite);
 
         _denyButton = new Button
@@ -218,7 +219,7 @@ internal sealed class ApprovalDialog : Window
                 return;
             }
 
-            _live.Text = "Approved. Executing once…";
+            _live.Text = "Approved. Executing once… This dialog cannot be cancelled until it finishes.";
             try
             {
                 // Run the UIA work on a threadpool (MTA) thread: calling FlaUI
