@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { runBrowserTask, verifyBrowserReceipt } from '../extension/browser-task-runner.js';
 
 function fakeChrome() {
@@ -769,4 +770,18 @@ test('research goal passes research-extract skill context into confirmation for 
   assert.equal(result.ok,true);
   assert.equal(confirmedArgs?.skill?.id,'research-extract');
   assert.equal(confirmedArgs?.preview?.ok,true);
+});
+
+test('confirmed-action site verification receives the task goal for intent gating', () => {
+  // verifySkillActionEffect intent-gates generic-web skills (research-extract)
+  // from caller-supplied goal/task text in skill-registry.js, so the runner
+  // must pass its goal through exactly as it does for skillPlannerContext and
+  // checkSkillDestructiveScope above. The intent-gated skill currently has no
+  // verifyActionEffect, so black-box output is identical with or without the
+  // goal; this source-level guard (same pattern as panel-markup.test.js)
+  // fails if the passthrough is dropped again.
+  const runnerSource = readFileSync(new URL('../extension/browser-task-runner.js', import.meta.url), 'utf8');
+  const call = runnerSource.match(/verifySkillActionEffect\(\{[\s\S]*?\}\)/);
+  assert.ok(call, 'browser-task-runner must call verifySkillActionEffect with an options object');
+  assert.match(call[0], /\bgoal\b/, 'verifySkillActionEffect call must receive goal');
 });

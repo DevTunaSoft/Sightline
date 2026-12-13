@@ -295,6 +295,7 @@ export async function runBrowserTask({
         after: result.snapshot,
         action: lastConfirmedContext.action,
         target: lastConfirmedContext.target,
+        goal,
       });
       if (siteVerification.applicable) {
         result = {
