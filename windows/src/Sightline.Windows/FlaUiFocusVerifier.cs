@@ -56,13 +56,17 @@ public sealed class FlaUiFocusVerifier : IDesktopFocusVerifier
             return Recorded(elementRef, snapshot.ProcessId, started,
                 Fail(SightlineErrorCode.StateChanged, "Control lacks reliable identifying metadata."));
 
-        // Windowless fast-fail: a live process with no main window can never
-        // be focused into. The pre-check is a local process query and the
-        // circuit is untouched because no provider is contacted.
-        // Unavailable (dead/unresolvable pid) falls through to the existing
-        // circuit/guard ordering below; the watchdog-bounded attach then
-        // fails fast into the generic UiaUnavailable receipt.
-        if (FlaUiAttachGuard.CheckMainWindow(snapshot.ProcessId) == MainWindowPrecheck.NoMainWindow)
+        // HWND fast-fail: the snapshot window must be a live window owned by
+        // the snapshot process, so a bogus/destroyed/replaced handle (or a
+        // handle owned by another process) can never be focused into. This
+        // is fail-closed WindowNotFound for every probe failure — invalid
+        // handle, not a window, unavailable owner, or owner mismatch —
+        // including for a live process whose requested window is not its
+        // main window (AFH-style hosts). The probe is a local Win32 query;
+        // the circuit is untouched because no provider is contacted.
+        var probe = Win32WindowTarget.Probe(snapshot.WindowHandle);
+        if (snapshot.WindowHandle <= 0 || !probe.IsWindow ||
+            probe.OwnerProcessId <= 0 || probe.OwnerProcessId != snapshot.ProcessId)
             return Recorded(elementRef, snapshot.ProcessId, started,
                 Fail(SightlineErrorCode.WindowNotFound, "Target window is unavailable."));
 
@@ -75,22 +79,25 @@ public sealed class FlaUiFocusVerifier : IDesktopFocusVerifier
 
         try
         {
-            // Attach watchdog (FlaUiAttachGuard): attach/GetMainWindow and
-            // all remaining FlaUI work stay on the guard's worker thread
-            // bounded by EffectiveAttachTimeout; only the managed receipt
-            // crosses back. Pre-commit work is additionally bounded by
-            // TransactionTimeout until markCommitted() immediately before
-            // Focus(); on an uncommitted timeout the abandoned worker
-            // rechecks the flag before resolving/focusing and disposes on
-            // its own thread.
+            // Attach watchdog (FlaUiAttachGuard): FromHandle acquisition of
+            // the snapshot HWND and all remaining FlaUI work stay on the
+            // guard's worker thread bounded by EffectiveAttachTimeout; only
+            // the managed receipt crosses back. Pre-commit work is
+            // additionally bounded by TransactionTimeout until
+            // markCommitted() immediately before Focus(); on an uncommitted
+            // timeout the abandoned worker rechecks the flag before
+            // resolving/focusing and disposes on its own thread. No
+            // Application.Attach/GetMainWindow is used, so a non-main window
+            // of a multi-window owner is selected by HWND, never by first
+            // window for the pid.
             FocusReceipt? receipt;
             try
             {
-                receipt = await FlaUiAttachGuard.RunWithAttachWatchdogAsync<FocusReceipt>(
-                    snapshot.ProcessId,
+                receipt = await FlaUiAttachGuard.RunWithWindowWatchdogAsync<FocusReceipt>(
                     _runtimeOptions,
                     cancellationToken,
-                    (application, automation, window, isAbandoned, markCommitted) =>
+                    automation => automation.FromHandle(new IntPtr(snapshot.WindowHandle)),
+                    (automation, window, isAbandoned, markCommitted) =>
                     {
                         if (isAbandoned())
                             return null;
@@ -98,9 +105,30 @@ public sealed class FlaUiFocusVerifier : IDesktopFocusVerifier
                             return HealthyFailure(elementRef, snapshot.ProcessId, started,
                                 SightlineErrorCode.WindowNotFound, "Target window is unavailable.");
 
-                        if (window.Properties.NativeWindowHandle.ValueOrDefault != snapshot.WindowHandle)
+                        // Fail closed on any identity mismatch. The UIA
+                        // inputs are read defensively: a provider refusing
+                        // either identity reports 0, which the validator
+                        // rejects. The Win32 inputs are the pre-watchdog
+                        // probe, so a window replaced/reused between the
+                        // probe and FromHandle mismatches the captured
+                        // owner instead of silently adopting the new one.
+                        long uiaWindowHandle = 0;
+                        var uiaOwnerPid = 0;
+                        try { uiaWindowHandle = window.Properties.NativeWindowHandle.ValueOrDefault; }
+                        catch { uiaWindowHandle = 0; }
+                        try { uiaOwnerPid = window.Properties.ProcessId.ValueOrDefault; }
+                        catch { uiaOwnerPid = 0; }
+
+                        var decision = WindowTargetValidator.Validate(
+                            requestedHandle: snapshot.WindowHandle,
+                            isWindow: probe.IsWindow,
+                            win32OwnerPid: probe.OwnerProcessId,
+                            uiaNativeHandle: uiaWindowHandle,
+                            uiaProcessId: uiaOwnerPid);
+                        if (!decision.Accepted)
                             return HealthyFailure(elementRef, snapshot.ProcessId, started,
-                                SightlineErrorCode.StateChanged, "Target window identity changed.");
+                                decision.ErrorCode ?? SightlineErrorCode.StateChanged,
+                                decision.Detail ?? "Target window identity changed.");
 
                         if (isAbandoned())
                             return null;
