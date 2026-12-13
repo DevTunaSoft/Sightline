@@ -82,6 +82,25 @@ evidence (command, exit code, counts, commit SHA, CI run where pushed).
   Yahoo fixture-tests fixer. Queued next: shared-automation refactor (after
   investigator verdict), AFH window-observe implementation, GUI acceptance rerun.
 
+- **Later still (same day):** Hangfix Fix A landed (`98c02d4`, merged
+  `cf02601`) — post-attach bound; GUI interactive acceptance rerun still
+  **NOT RUN**. AFH GUI observe-window landed (`e064798`/`d310949`), AFH
+  executor HWND wiring landed (`8ecb398`/`b5e112c`), and focus verifier HWND
+  landed (`e27f6ae`/`081f3c6`); CLI observe-window was already **PASS**.
+  Research pack core (`495c022`), UI button (`e0ecd8c`/`2d55656`), manual
+  (`67546d1`), and intent wiring (`4b84b42`) landed; live browser E2E
+  **NOT RUN**. Planner envelope prompt fix (`44df83e`) and premature-done
+  prompt+retry gate (`9baf4d4`/`10e4bf6`) landed; live gemma3 planner retest
+  still **FAIL** (premature done before gate; gate now landed but not
+  live-retested). Manifest permissions pin test ported (`dfd119c`).
+  Windows console interactive acceptance **PASS** on HEAD (`224` core,
+  `130` windows, SetValue→Invoke→readback verified); modal GUI acceptance
+  still **NOT RUN**.
+- **Open blockers kept open:** modal GUI Approve hang rerun/acceptance; live
+  Yahoo operator acceptance; installer CI push (workflow scope); code
+  signing; long-session soak (Q11); live planner quality retest. None of
+  these is closed by the landed code above.
+
 ## QUEUED — dispatch in order as dependencies clear
 
 ### Q1. Chrome installed-browser self-test (issue #3, Chrome half on this PC)
@@ -165,6 +184,19 @@ evidence (command, exit code, counts, commit SHA, CI run where pushed).
   Fixture-only work may continue; status stays BLOCKED until operator runs it.
 - **Code signing certificate:** purchase/identity step is the operator's;
   until then ship unsigned-alpha with published hashes (documented gate).
+- **Modal GUI Approve hang rerun/acceptance:** Hangfix Fix A landed
+  (`98c02d4`, merged `cf02601`) — post-attach bound; GUI interactive
+  acceptance rerun still **NOT RUN** and modal GUI acceptance still
+  **NOT RUN**. Windows console interactive acceptance **PASS** on HEAD
+  (`224` core, `130` windows, SetValue→Invoke→readback verified) does not
+  close this.
+- **Installer CI push (workflow scope):** installer merged minus CI job;
+  push of the CI job remains open until the `workflow` scope is available
+  and the job is pushed/verified.
+- **Live planner quality:** live gemma3 planner retest still **FAIL**
+  (premature done before the gate); premature-done prompt+retry gate
+  (`9baf4d4`/`10e4bf6`) has landed but has not been live-retested —
+  retest **NOT RUN**.
 
 ## DONE-EVIDENCE (2026-12-12, this machine unless noted)
 
@@ -179,3 +211,19 @@ evidence (command, exit code, counts, commit SHA, CI run where pushed).
 - Benchmarks: core/planner + Windows probes measured; broken
   `benchmark:planner` implemented (`192d2d8`, 0.056 ms/op). Ollama `/api/show`
   body defect fixed (`d5b0f7c`). Checkpoint: HANDOFF 2026-12-12 entry.
+- Hangfix Fix A landed (`98c02d4`, merged `cf02601`) — post-attach bound;
+  GUI interactive acceptance rerun still **NOT RUN**.
+- AFH GUI observe-window landed (`e064798`/`d310949`); AFH executor HWND
+  wiring landed (`8ecb398`/`b5e112c`); focus verifier HWND landed
+  (`e27f6ae`/`081f3c6`). CLI observe-window was already **PASS**.
+- Research pack core (`495c022`), UI button (`e0ecd8c`/`2d55656`), manual
+  (`67546d1`), and intent wiring (`4b84b42`) landed; live browser E2E
+  **NOT RUN**.
+- Planner envelope prompt fix (`44df83e`) and premature-done prompt+retry
+  gate (`9baf4d4`/`10e4bf6`) landed; live gemma3 planner retest still
+  **FAIL** (premature done before gate; gate now landed but not
+  live-retested).
+- Manifest permissions pin test ported (`dfd119c`).
+- Windows console interactive acceptance **PASS** on HEAD (`224` core,
+  `130` windows, SetValue→Invoke→readback verified); modal GUI acceptance
+  still **NOT RUN**.
