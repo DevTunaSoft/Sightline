@@ -1,0 +1,17 @@
+{
+  "url": "https://example.com/research/topic",
+  "title": "Research Topic Page",
+  "truncated": false,
+  "visibleText": "Sightline extracts structured facts from a page snapshot without changing the page. Headings links and snippets are bounded and deterministic for testing. Short note.",
+  "elements": [
+    { "ref": "@e1", "role": "heading", "name": "Overview", "sensitive": false, "state": { "level": 1 }, "frame": null },
+    { "ref": "@e2", "role": "heading", "name": "Key Findings", "sensitive": false, "state": { "level": 2 }, "frame": null },
+    { "ref": "@e3", "role": "heading", "name": "overview", "sensitive": false, "state": { "level": 1 }, "frame": null },
+    { "ref": "@e4", "role": "link", "name": "Documentation", "sensitive": false, "state": { "hrefOrigin": "https://example.com" }, "frame": null },
+    { "ref": "@e5", "role": "link", "name": "API Reference", "sensitive": false, "state": { "hrefOrigin": "https://docs.example.com" }, "frame": null },
+    { "ref": "@e6", "role": "link", "name": "Documentation", "sensitive": false, "state": { "hrefOrigin": "https://example.com" }, "frame": null },
+    { "ref": "@e7", "role": "paragraph", "name": "Paragraph evidence for research extraction appears before sentence snippets in deterministic order.", "sensitive": false, "state": {}, "frame": null },
+    { "ref": "@e8", "role": "heading", "name": "Secret Heading Should Not Appear", "sensitive": true, "state": { "level": 2 }, "frame": null },
+    { "ref": "@e9", "role": "textbox", "name": "[REDACTED SENSITIVE FIELD]", "sensitive": true, "state": { "valueLength": 0 }, "frame": null }
+  ]
+}
