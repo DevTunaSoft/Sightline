@@ -160,7 +160,7 @@ internal sealed class ApprovalWindow : Window
         AutomationProperties.SetName(_windowsList, "Windows");
         _windowsList.SelectionChanged += (_, _) =>
         {
-            if (_snapshot is not null && SelectedWindow() is { } window && window.ProcessId != _snapshot.ProcessId)
+            if (_snapshot is not null && SelectedWindow() is { } window && window.Handle != _snapshot.WindowHandle)
                 ClearObservation();
             UpdateSummary();
         };
@@ -413,7 +413,7 @@ internal sealed class ApprovalWindow : Window
             // the await captures UI context, so all UI updates below resume
             // on the UI thread. Journal reads stay on the UI thread (fast
             // bounded file IO, no UIA).
-            var snapshot = await Task.Run(() => _session.Observer.ObserveAsync(window.ProcessId, new ObservationBudget()).AsTask());
+            var snapshot = await Task.Run(() => _session.Observer.ObserveWindowAsync(window.Handle, new ObservationBudget()).AsTask());
             _snapshot = snapshot;
             _processDescriptionCache = null;
             _elementsList.Items.Clear();
@@ -842,7 +842,7 @@ internal sealed class ApprovalWindow : Window
             // Same off-thread UIA pattern as OnObserveClick; sequential
             // session use is preserved by the disabled buttons above and the
             // finally block (await completion before anything re-enables).
-            var snapshot = await Task.Run(() => _session.Observer.ObserveAsync(pending.ProcessId, new ObservationBudget()).AsTask());
+            var snapshot = await Task.Run(() => _session.Observer.ObserveWindowAsync(pending.WindowHandle, new ObservationBudget()).AsTask());
             string comparison;
             if (_beforeUnknownSnapshot is { } before)
             {
