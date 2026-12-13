@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makePlannerPayload, parsePlannerDecision, PLANNER_LIMITS, estimatePlannerTokens } from '../extension/planner-core.js';
+import { makePlannerPayload, parsePlannerDecision, isActionClaimResult, PLANNER_LIMITS, estimatePlannerTokens } from '../extension/planner-core.js';
 
 const snapshot={snapshotId:'s1',url:'https://mail.example',elements:[{ref:'@e1',role:'textbox',name:'Search',sensitive:false},{ref:'@e2',role:'textbox',name:'Password',sensitive:true}]};
 
@@ -135,6 +135,37 @@ test('planner token estimate penalizes non-ASCII content and stays below configu
   assert.ok(multilingual>ascii);
   assert.ok(multilingual>=1000);
   assert.ok(PLANNER_LIMITS.maxEstimatedTokens<8192);
+});
+
+test('isActionClaimResult detects past-tense action claims deterministically', () => {
+  for(const text of [
+    'Clicked the Inbox button',
+    'tapped the send button',
+    'Opened the settings page',
+    'Navigated to the inbox',
+    'Typed the query into Search',
+    'Entered the address',
+    'Filled the form',
+    'Submitted the form',
+    'Selected the first result',
+    'Checked the checkbox',
+    'Unchecked the checkbox',
+    'Cleared the search box',
+    'Scrolled down the page',
+    'Pressed Enter',
+    'Sent the message',
+    'Deleted the draft',
+    'Saved the settings',
+    'Searched for mail about invoices',
+    'Expanded the thread',
+    'I have already clicked @e1.',
+  ]) assert.equal(isActionClaimResult(text),true,text);
+});
+
+test('isActionClaimResult is false for empty and non-action results', () => {
+  for(const text of ['', '   ', null, undefined, 42, {}, [], 'Finished', 'The goal is already satisfied.', 'Search results are shown on the page.', 'The inbox is visible.', 'clickedthrough']) {
+    assert.equal(isActionClaimResult(text),false,String(text));
+  }
 });
 
 test('planner fails closed when a long multilingual page could overflow token context', () => {

@@ -129,6 +129,16 @@ export function makePlannerPayload({ model, goal, snapshot, timeline = [], mode 
   };
 }
 
+// Deterministic detector for past-tense claims that an action was already
+// performed. Used only to reject premature done:true without a receipt
+// (fail-closed); never to synthesize an action from result text.
+const ACTION_CLAIM_PATTERN = /\b(?:clicked|tapped|opened|navigated|typed|entered|filled|submitted|selected|unchecked|checked|cleared|scrolled|pressed|sent|deleted|saved|searched|expanded)\b/i;
+
+export function isActionClaimResult(text) {
+  if (typeof text !== 'string' || !text.trim()) return false;
+  return ACTION_CLAIM_PATTERN.test(text);
+}
+
 function unwrapJsonText(raw) {
   if (typeof raw !== 'string') throw new Error('Planner response must be text.');
   let text = raw.trim();
