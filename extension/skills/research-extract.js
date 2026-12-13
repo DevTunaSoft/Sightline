@@ -3,10 +3,10 @@
 // This skill never acts on the page. It only turns an already-collected
 // snapshot ({ url, title, visibleText, elements }) or an equivalent DOM
 // payload into bounded, structured facts: title, headings, key links, and
-// text snippets. It is deliberately NOT registered in skill-registry.js in
-// this change: `matches()` is generic web scope, so wiring it by URL alone
-// would hijack planner context for every page. Registration needs a
-// task-intent gate, which is a separate follow-up.
+// text snippets. It is registered in skill-registry.js behind a
+// task-intent gate: `matches()` is generic web scope, so the registry
+// selects this skill only when caller-supplied task text explicitly asks
+// to research/extract/summarize/read-page facts -- never by URL alone.
 //
 // Fail-closed rule: extraction requires a usable http(s) scope, taken from
 // the explicit `options.scope` when supplied, otherwise from
