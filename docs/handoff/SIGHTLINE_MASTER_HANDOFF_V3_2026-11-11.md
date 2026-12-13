@@ -278,7 +278,7 @@ The state transition is not a UI detail. It determines whether recovery may safe
 
 ## 7.1 Packaging and permissions
 
-The extension is Manifest V3 and uses a side panel. Current manifest permissions include `sidePanel`, `activeTab`, `scripting`, and `storage`. Its declared host permissions are limited to local Ollama endpoints on `127.0.0.1:11434` and `localhost:11434`; it does not request broad `<all_urls>` host permission. It uses a service worker in `extension/background.js` and a panel in `extension/panel.html`.
+The extension is Manifest V3 and uses a side panel. Current manifest permissions include `sidePanel`, `activeTab`, `scripting`, and `storage`. Its declared host permissions are limited to the local Ollama endpoint on `127.0.0.1:11434`; it does not request broad `<all_urls>` host permission. It uses a service worker in `extension/background.js` and a panel in `extension/panel.html`.
 
 The extension's page agent and related modules are made available as web-accessible resources for HTTP(S) pages. Reassess these permissions and resource declarations during release security review; do not broaden permissions merely to make a test easier.
 

@@ -186,7 +186,7 @@ The extension asks for five permissions and no more: `sidePanel`, `activeTab`, `
 
 The manifest also declares two things the earlier version of this book omitted (VERIFIED: `extension/manifest.json`, re-read in the recheck):
 
-- **Host permissions for the local model only.** `http://127.0.0.1:11434/*` and `http://localhost:11434/*`. These let the extension reach Ollama on loopback. They are not broad host access.
+- **Host permissions for the local model only.** `http://127.0.0.1:11434/*`. This lets the extension reach Ollama on loopback. It is not broad host access.
 - **Web-accessible resources matched to every site.** The rule lists `page-agent.js`, `page-observer.js`, `page-observer-core.js`, `ref-registry.js`, `dom-action-adapter.js`, `action-protocol.js`, `action-executor-core.js`, and `safety-gate.js`, and it matches `http://*/*` and `https://*/*`. Those are the page-side scripts, so every website can request them. That lets a site detect that the extension is installed and read those files. The security document does not mention this rule, and I have not tested its impact. See Chapter 39 and Part X.
 
 The manifest's content security policy for extension pages is `script-src 'self'; object-src 'self'`. That blocks inline scripts and remote scripts in the extension's own pages (VERIFIED: `extension/manifest.json`). The security document still lists a CSP review as required (VERIFIED: SECURITY.md, "Still required").
