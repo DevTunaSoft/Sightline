@@ -3,6 +3,7 @@ import { runBrowserTask } from './browser-task-runner.js';
 import { runBrowserAcceptanceSelfTest } from './browser-self-test.js';
 import { runLocalAIBrowserSelfTest } from './local-ai-self-test.js';
 import { runYahooReadinessCheck } from './yahoo-readiness.js';
+import { buildResearchPack } from './research-pack-core.js';
 import { saveTaskCheckpoint, loadTaskCheckpoint, clearTaskCheckpoint } from './task-checkpoint.js';
 import { loadPanelSettings, savePanelSettings } from './panel-settings.js';
 import { createIpCollector } from './collect-core.js';
@@ -11,7 +12,7 @@ import { pingNativeCompanion } from './native-bridge.js';
 const byId = id => document.getElementById(id);
 const ui = {
   tag: byId('agentTag'), mode: byId('agentMode'), goal: byId('agentGoal'), aiTest: byId('localAiSelfTestBtn'),
-  observe: byId('observePageBtn'), selfTest: byId('browserSelfTestBtn'), yahooReadiness: byId('yahooReadinessBtn'), run: byId('runTaskBtn'), stop: byId('stopTaskBtn'), taskCancel: byId('cancelTaskBtn'),
+  observe: byId('observePageBtn'), selfTest: byId('browserSelfTestBtn'), yahooReadiness: byId('yahooReadinessBtn'), researchPack: byId('researchPackBtn'), run: byId('runTaskBtn'), stop: byId('stopTaskBtn'), taskCancel: byId('cancelTaskBtn'),
   progress: byId('agentProgress'), report: byId('exportAgentReportBtn'), card: byId('confirmCard'), text: byId('confirmText'),
   confirm: byId('confirmActionBtn'), cancel: byId('cancelActionBtn'), model: byId('modelSelect'), debuggerClicks: byId('agentDebuggerClicks'),
   // Optional planner model input: absent in older cached panel markup, and
@@ -30,6 +31,7 @@ function sync() {
   ui.observe.disabled = state.running;
   ui.selfTest.disabled = state.running;
   ui.yahooReadiness.disabled = state.running;
+  ui.researchPack.disabled = state.running;
   ui.aiTest.disabled = state.running;
   ui.stop.disabled = !state.running;
   ui.taskCancel.disabled = !state.running;
@@ -174,6 +176,38 @@ async function observePage() {
     ui.tag.textContent = 'ERROR';
   } finally {
     if (!state.running && ui.tag.textContent !== 'ERROR') ui.tag.textContent = 'READY';
+  }
+}
+
+async function extractResearchPack() {
+  if (state.running) return;
+  state.running = true;
+  clearProgress('Extracting research pack from the active tab…');
+  sync();
+  try {
+    const result = await observeActiveTab(chrome);
+    const pack = buildResearchPack(result?.snapshot);
+    const counts = pack?.facts?.counts || { headings: 0, links: 0, snippets: 0 };
+    if (!pack?.ok) {
+      const blocker = pack?.blocker || null;
+      const detail = blocker?.reason || pack?.reason || pack?.code || 'Research pack extraction failed.';
+      const code = blocker?.code || pack?.code || '';
+      addProgress('Research pack stopped', `${code ? `${code} — ` : ''}${detail} — headings=${counts.headings}, links=${counts.links}, snippets=${counts.snippets}`);
+      return;
+    }
+    const blob = new Blob([pack.markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `sightline-research-${new Date().toISOString().replace(/[:.]/g, '-')}.md`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    addProgress('Research pack extracted', `${pack.facts?.title || 'Untitled'} — headings=${counts.headings}, links=${counts.links}, snippets=${counts.snippets}`);
+  } catch (error) {
+    addProgress('Research pack failed', withPageAccessGuidance(error));
+  } finally {
+    state.running = false;
+    sync();
   }
 }
 
@@ -484,6 +518,7 @@ function cancelTask() {
 // above remains mandatory.
 if (Object.entries(ui).some(([key, value]) => key !== 'nativeStatus' && key !== 'refreshModels' && key !== 'plannerModel' && !value)) throw new Error('Sightline browser-agent UI is incomplete.');
 ui.observe.addEventListener('click', () => void observePage());
+ui.researchPack.addEventListener('click', () => void extractResearchPack());
 ui.selfTest.addEventListener('click', () => void runBrowserSelfTest());
 ui.yahooReadiness.addEventListener('click', () => void runYahooReadiness());
 ui.aiTest.addEventListener('click', () => void runLocalAISelfTest());
