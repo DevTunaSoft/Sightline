@@ -23,6 +23,60 @@ test('browser task runner can complete a local planned action loop', async () =>
   assert.equal(result.ok,true); assert.equal(result.result,'done'); assert.equal(result.timeline.length,1);
 });
 
+test('plannerModel drives planner calls while vision fallback keeps the vision model', async () => {
+  const before={snapshotId:'s1',url:'https://example.com/',visibleText:'Ambiguous page',elements:[{ref:'@e1',role:'button',name:'Continue',sensitive:false}]};
+  const after={snapshotId:'s2',url:'https://example.com/',visibleText:'Done',elements:[]};
+  const chromeApi={
+    tabs:{
+      query:async()=>[{id:7,url:before.url,active:true,windowId:1}],
+      get:async()=>({id:7,url:before.url,active:true,windowId:1}),
+      captureVisibleTab:async()=>'data:image/jpeg;base64,QUJDREVGR0hJSktMTU5PUA==',
+      sendMessage:async(_id,msg)=>{
+        if(msg.type==='SIGHTLINE_PING') return {ok:true};
+        if(msg.type==='SIGHTLINE_OBSERVE') return {ok:true,snapshot:before};
+        if(msg.type==='SIGHTLINE_EXECUTE') return {ok:true,receipt:{ok:true,changed:true},snapshot:after};
+      },
+    },
+    scripting:{executeScript:async()=>{}},
+  };
+  const models=[];
+  let fetchCalls=0;
+  const fetchImpl=async(_url,options)=>{
+    fetchCalls+=1;
+    models.push(JSON.parse(options.body).model);
+    if(fetchCalls===1) return new Response(JSON.stringify({message:{content:'{"done":false,"needVision":true,"reason":"Need visual layout"}'}}),{status:200});
+    if(fetchCalls===2) return new Response(JSON.stringify({message:{content:'The visible Continue button is the relevant control.'}}),{status:200});
+    if(fetchCalls===3) return new Response(JSON.stringify({message:{content:'{"done":false,"action":{"action":"click","ref":"@e1"}}'}}),{status:200});
+    return new Response(JSON.stringify({message:{content:'{"done":true,"result":"done"}'}}),{status:200});
+  };
+  const result=await runBrowserTask({
+    goal:'continue', model:'vision-model:1b', plannerModel:'qwen3:8b', chromeApi, fetchImpl,
+    limits:{maxActions:5,maxRepeatedAction:5,maxRepeatedState:5}
+  });
+  assert.equal(result.ok,true);
+  // planner, vision fallback, planner, planner(done)
+  assert.deepEqual(models,['qwen3:8b','vision-model:1b','qwen3:8b','qwen3:8b']);
+  const start=result.diagnostics.events.find(e=>e.type==='task-start');
+  assert.equal(start.details.model,'vision-model:1b');
+  assert.equal(start.details.plannerModel,'qwen3:8b');
+});
+
+test('omitted or blank plannerModel falls back to the vision model for planner calls', async () => {
+  for (const extra of [{}, { plannerModel: '' }, { plannerModel: '   ' }]) {
+    const models=[];
+    const fetchImpl=async(_url,options)=>{
+      models.push(JSON.parse(options.body).model);
+      return new Response(JSON.stringify({message:{content:'{"done":true,"result":"done"}'}}),{status:200});
+    };
+    const result=await runBrowserTask({
+      goal:'do it', model:'gemma3:4b', ...extra, chromeApi:fakeChrome(), fetchImpl,
+      limits:{maxActions:5,maxRepeatedAction:5,maxRepeatedState:5}
+    });
+    assert.equal(result.ok,true);
+    assert.deepEqual(models,['gemma3:4b']);
+  }
+});
+
 test('browser task runner recovers from stale snapshot and replans', async () => {
   let executeCount=0, planCount=0;
   const chromeApi={

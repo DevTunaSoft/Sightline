@@ -14,6 +14,10 @@ const ui = {
   observe: byId('observePageBtn'), selfTest: byId('browserSelfTestBtn'), yahooReadiness: byId('yahooReadinessBtn'), run: byId('runTaskBtn'), stop: byId('stopTaskBtn'), taskCancel: byId('cancelTaskBtn'),
   progress: byId('agentProgress'), report: byId('exportAgentReportBtn'), card: byId('confirmCard'), text: byId('confirmText'),
   confirm: byId('confirmActionBtn'), cancel: byId('cancelActionBtn'), model: byId('modelSelect'), debuggerClicks: byId('agentDebuggerClicks'),
+  // Optional planner model input: absent in older cached panel markup, and
+  // its absence must never break panel startup (see UI guard below); the
+  // planner then falls back to the vision model, as before plannerModel.
+  plannerModel: byId('plannerModelInput'),
   // Optional companion status: absent in older cached panel markup, and
   // its absence must never break panel startup (see UI guard below).
   nativeStatus: byId('native-status'), refreshModels: byId('refreshModels'),
@@ -33,6 +37,7 @@ function sync() {
   ui.mode.disabled = state.running;
   ui.goal.disabled = state.running;
   if (ui.debuggerClicks) ui.debuggerClicks.disabled = state.running;
+  if (ui.plannerModel) ui.plannerModel.disabled = state.running;
   ui.tag.textContent = state.running ? 'RUNNING' : state.resume ? 'RESUME READY' : 'READY';
 }
 
@@ -173,6 +178,7 @@ async function restorePanelSettings() {
   ui.mode.value = settings.mode;
   if (ui.debuggerClicks) ui.debuggerClicks.checked = settings.useDebuggerClicks === true;
   if ([...ui.model.options].some(option => option.value === settings.model)) ui.model.value = settings.model;
+  if (ui.plannerModel) ui.plannerModel.value = settings.plannerModel || '';
 }
 
 // Additional, non-blocking companion check alongside the existing model
@@ -343,6 +349,9 @@ async function runTask() {
     const result = await runBrowserTask({
       goal,
       model: ui.model.value,
+      // Blank/absent planner input falls back to the vision model in the
+      // runner (pre-plannerModel behavior); vision keeps `model` above.
+      plannerModel: ui.plannerModel?.value?.trim() || ui.model.value,
       mode: ui.mode.value,
       chromeApi: chrome,
       fetchImpl: fetch,
@@ -454,9 +463,10 @@ function cancelTask() {
   addProgress('Cancelling', 'Execution cancellation requested; checkpoint will be cleared.');
 }
 
-// The companion status span/Refresh hookup is optional (older cached
-// markup may lack it); every core control above remains mandatory.
-if (Object.entries(ui).some(([key, value]) => key !== 'nativeStatus' && key !== 'refreshModels' && !value)) throw new Error('Sightline browser-agent UI is incomplete.');
+// The companion status span/Refresh hookup and the planner model input
+// are optional (older cached markup may lack them); every core control
+// above remains mandatory.
+if (Object.entries(ui).some(([key, value]) => key !== 'nativeStatus' && key !== 'refreshModels' && key !== 'plannerModel' && !value)) throw new Error('Sightline browser-agent UI is incomplete.');
 ui.observe.addEventListener('click', () => void observePage());
 ui.selfTest.addEventListener('click', () => void runBrowserSelfTest());
 ui.yahooReadiness.addEventListener('click', () => void runYahooReadiness());
@@ -470,6 +480,17 @@ ui.cancel.addEventListener('click', () => resolveConfirmation(false));
 ui.mode.addEventListener('change', () => persistPanelSettings({ mode: ui.mode.value }));
 if (ui.refreshModels) ui.refreshModels.addEventListener('click', () => void refreshNativeCompanionStatus());
 if (ui.debuggerClicks) ui.debuggerClicks.addEventListener('change', () => persistPanelSettings({ useDebuggerClicks: ui.debuggerClicks.checked === true }));
+if (ui.plannerModel) ui.plannerModel.addEventListener('change', () => {
+  // Blank resets the planner to the current vision model. The saved
+  // (sanitized) value is written back so an invalid entry is normalized
+  // instead of silently driving the next task; a failed write is only
+  // noted in the progress log, as with the other persisted preferences.
+  const value = ui.plannerModel.value.trim() || ui.model.value;
+  void savePanelSettings({ plannerModel: value }, chrome).then(saved => {
+    if (!saved) addProgress('Settings', 'Panel settings could not be saved in this browser.');
+    else ui.plannerModel.value = saved.plannerModel;
+  });
+});
 window.addEventListener('pagehide', pauseTask);
 sync();
 // Panel preferences restore first; an interrupted-task checkpoint
