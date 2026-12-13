@@ -45,6 +45,12 @@ Sightline requests only the permissions in its extension manifest; it does not b
 3. Click **Run browser self-test**.
 4. Confirm the reported checks pass before troubleshooting AI.
 
+### Extract research pack
+
+Click **Extract research pack** to observe the current tab and download a Markdown research pack (`sightline-research-*.md`). The pack is built locally from bounded facts in the observed snapshot — page title, headings, links, and short text snippets, with counts for each. This path does not call a model or use the network, and it does not click, type, or otherwise change the page.
+
+It stops without downloading a pack when the page shows a login, CAPTCHA, MFA, or account/security challenge, and it refuses the Yahoo Mail host (`mail.yahoo.com` or a subdomain). Handle those pages yourself; for Yahoo Mail, use the Yahoo Mail flow below instead.
+
 ## Local AI for the browser alpha
 
 Sightline currently supports a local Ollama endpoint.
