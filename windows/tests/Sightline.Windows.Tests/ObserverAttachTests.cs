@@ -236,6 +236,62 @@ public sealed class ObserverAttachTests
     }
 
     [Fact]
+    public async Task Executor_bogus_hwnd_with_live_pid_fails_fast_without_burning_approval_or_journal()
+    {
+        // int.MaxValue is never a live HWND on Windows; guard anyway in
+        // case handle reuse makes this precondition not hold. The pid is
+        // the live test-host pid (normally windowless), so only the HWND
+        // probe can fail here — proving the executor selects by snapshot
+        // HWND, not by main window for the pid.
+        const long bogusHandle = int.MaxValue;
+        if (IsWindow((nint)bogusHandle))
+            return;
+
+        var processId = Environment.ProcessId;
+        var leases = new ElementLeaseRegistry<WindowsElementLocator>(16);
+        leases.BeginSnapshot("executor-bogus-hwnd", processId, bogusHandle);
+        var reference = leases.Register(new WindowsElementLocator("ApplyButton", "Apply", "Button"));
+        var snapshot = new SemanticSnapshot(
+            SnapshotId: "executor-bogus-hwnd",
+            ProcessId: processId,
+            WindowHandle: bogusHandle,
+            CapturedAt: DateTimeOffset.UtcNow,
+            Elements: new[]
+            {
+                new SemanticElement(
+                    Ref: reference, Name: "Apply", AutomationId: "ApplyButton",
+                    ControlType: "Button", IsEnabled: true, Depth: 1)
+            },
+            Truncated: false,
+            TruncationReason: null);
+        var action = new SemanticAction(SemanticActionKind.Invoke, reference);
+
+        var approval = new OneShotDesktopActionApproval(TimeSpan.FromSeconds(30));
+        Assert.True(approval.ArmAfterUserConfirmation(snapshot, action));
+        var journal = new CountingJournal();
+        var executor = new FlaUiActionExecutor(leases, approval: approval, journal: journal);
+
+        var stopwatch = Stopwatch.StartNew();
+        var receipt = await executor.ExecuteAsync(snapshot, action);
+        stopwatch.Stop();
+
+        Assert.False(receipt.Ok);
+        Assert.False(receipt.Verified);
+        Assert.Equal(SightlineErrorCode.WindowNotFound, receipt.ErrorCode);
+        Assert.True(
+            stopwatch.Elapsed < TimeSpan.FromSeconds(10),
+            $"Bogus-HWND execution took {stopwatch.Elapsed}; expected a fast failure.");
+        Assert.Equal(0, journal.BeginCalls);
+        Assert.False(journal.HasPending);
+
+        // The HWND pre-check runs before approval, so the one-shot
+        // approval must still be armed. This IsApproved call itself is what
+        // consumes it.
+        Assert.True(approval.IsApproved(snapshot, action));
+        Assert.False(approval.IsApproved(snapshot, action));
+    }
+
+    [Fact]
     public async Task Focus_verifier_windowless_process_fails_fast_with_window_not_found()
     {
         if (!TestHostIsWindowless())
