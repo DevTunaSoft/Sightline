@@ -29,6 +29,15 @@ The extension can:
 
 Use the same process from `edge://extensions`.
 
+## Browser permissions
+
+Sightline requests only the permissions in its extension manifest; it does not broaden them at runtime.
+
+- **`activeTab` (per-tab, temporary):** Clicking the Sightline toolbar icon grants access to that tab only, so Sightline can inject its page agent there. The grant does not follow you to other tabs and can be lost when you switch tabs, navigate to a different origin, or close the tab. If observing fails with a page-agent or injection error, click the Sightline toolbar icon on the tab you want to analyze, then retry.
+- **`debugger` (off by default):** The "Use debugger clicks" toggle is off unless you turn it on. When on, Sightline attaches briefly — only to the approved task tab, and only after you confirm a click — then detaches. Chrome/Edge may show a debugging banner while attached; choosing **Cancel** on that banner ends the attachment.
+- **`storage` (local settings + session checkpoint):** Panel preferences (operating mode, vision/planner model names, and the debugger-clicks toggle) are stored in local storage so they survive a restart; typed text, goals, URLs, and secrets are not stored there. A running task's recovery checkpoint is stored in session storage instead: **Pause** keeps it so the task can resume, while **Cancel** (or successful completion) clears it.
+- **`nativeMessaging` (optional companion):** Clicking **Refresh** sends a single ping to the optional Sightline Windows companion host. Browser-only use works without it. A status of "unavailable" does not by itself distinguish a companion that is not installed from a native host that is missing or not permitted.
+
 ## Test browser plumbing first
 
 1. Double-click `tools\start-browser-acceptance.cmd`.

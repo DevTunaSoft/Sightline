@@ -1,4 +1,4 @@
-import { observeActiveTab } from './browser-bridge.js';
+import { observeActiveTab, PAGE_AGENT_RETRY_GUIDANCE } from './browser-bridge.js';
 import { runBrowserTask } from './browser-task-runner.js';
 import { runBrowserAcceptanceSelfTest } from './browser-self-test.js';
 import { runLocalAIBrowserSelfTest } from './local-ai-self-test.js';
@@ -74,6 +74,19 @@ function describeProgress(event) {
   if (event?.type === 'vision-complete') return ['Vision complete', `${event.chars || 0} characters of bounded visual context`];
   if (event?.type === 'site-verified') return ['Verified', (event.verification?.evidence || []).join(' · ') || 'Site-specific evidence recorded'];
   return ['Progress', String(event?.type || 'update')];
+}
+
+// Page-agent access failures (activeTab revoked by a tab switch,
+// navigation, or cross-origin change) already carry this guidance from
+// browser-bridge.js; append it here too so any other surface showing the
+// raw error stays actionable, without duplicating it when present.
+function withPageAccessGuidance(error) {
+  const message = String(error?.message || error || 'Page observation failed.');
+  const isAccessFailure = ['PAGE_AGENT_NOT_READY', 'PAGE_AGENT_INJECTION_FAILED'].includes(error?.code)
+    || /executeScript|Cannot access|cannot be scripted|No tab with id/i.test(message);
+  return isAccessFailure && !message.includes(PAGE_AGENT_RETRY_GUIDANCE)
+    ? `${message} ${PAGE_AGENT_RETRY_GUIDANCE}`
+    : message;
 }
 
 function buildSafeReport(result) {
@@ -157,7 +170,7 @@ async function observePage() {
       ui.progress.appendChild(summary);
     }
   } catch (error) {
-    clearProgress(`Page observation failed: ${error.message}`);
+    clearProgress(`Page observation failed: ${withPageAccessGuidance(error)}`);
     ui.tag.textContent = 'ERROR';
   } finally {
     if (!state.running && ui.tag.textContent !== 'ERROR') ui.tag.textContent = 'READY';
@@ -195,10 +208,13 @@ async function refreshNativeCompanionStatus() {
   try {
     const result = await pingNativeCompanion({ timeoutMs: 3000 }, chrome);
     if (check !== state.nativeStatusSeq || !ui.nativeStatus) return;
+    // 'connect-native-unavailable' covers both a missing nativeMessaging
+    // grant and a missing/unregistered host (see native-bridge.js), so it
+    // cannot honestly be labeled "not installed"; keep it factual.
     ui.nativeStatus.textContent = result.available
       ? 'Windows companion: connected'
       : result.reason === 'connect-native-unavailable'
-        ? 'Windows companion: not installed'
+        ? 'Windows companion: unavailable (native host not found or not permitted)'
         : 'Windows companion: unavailable';
   } catch {
     if (check === state.nativeStatusSeq && ui.nativeStatus) {
@@ -428,7 +444,7 @@ async function runTask() {
         try { await clearTaskCheckpoint(chrome); } catch {}
         state.resume = null; state.checkpoint = null; state.taskId = null;
       } else {
-        addProgress('Stopped', `${result.code || 'Task did not complete'}${result.error ? `: ${result.error}` : ''}`);
+        addProgress('Stopped', `${result.code || 'Task did not complete'}${result.error ? `: ${withPageAccessGuidance({ code: result.code, message: result.error })}` : ''}`);
         if (state.checkpoint) {
           try {
             state.checkpoint = await saveTaskCheckpoint({ ...state.checkpoint, status: 'interrupted', requiresReview: state.checkpoint.requiresReview === true }, chrome);
@@ -439,7 +455,7 @@ async function runTask() {
       }
     }
   } catch (error) {
-    addProgress('Error', error.name === 'AbortError' ? 'Task cancelled' : error.message);
+    addProgress('Error', error.name === 'AbortError' ? 'Task cancelled' : withPageAccessGuidance(error));
   } finally {
     if (state.pendingConfirmation) resolveConfirmation(false);
     state.controller = null;

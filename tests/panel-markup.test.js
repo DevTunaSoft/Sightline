@@ -57,6 +57,14 @@ test('panel.html contains every panel.js mandatory id exactly once', () => {
   assertExactlyOneEach(PANEL_JS_MANDATORY_IDS, 'panel.js mandatory');
 });
 
+test('debugger toggle help states off-by-default, brief approved-tab attach, and banner Cancel', () => {
+  assert.match(panelHtml, /id="agentDebuggerClicks"[^>]*>\s*Use debugger clicks \(off by default; attaches briefly only to the approved task tab after you confirm a click; Chrome may show a debugging banner — Cancel ends it\)/);
+});
+
+test('native companion status is labeled optional with browser-only fallback', () => {
+  assert.match(panelHtml, /id="native-status"[^>]*>Windows companion: not checked<\/span> — optional; browser-only use works without it\./);
+});
+
 test('planner model input is labeled and sits in the model section', () => {
   assert.match(panelHtml, /<label[^>]+for="plannerModelInput"[^>]*>\s*Planner model/);
   assert.match(panelHtml, /<input[^>]+id="plannerModelInput"[^>]+type="text"/);

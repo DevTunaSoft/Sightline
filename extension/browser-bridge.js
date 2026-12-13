@@ -5,6 +5,8 @@ export function isSupportedPageUrl(value) {
   } catch { return false; }
 }
 
+export const PAGE_AGENT_RETRY_GUIDANCE = 'Click the Sightline toolbar icon on the tab you want to analyze, then retry.';
+
 function codedError(message, code) {
   const error = new Error(message);
   error.code = code;
@@ -48,7 +50,18 @@ export async function ensurePageAgent(tabId, chromeApi = chrome) {
   } catch {
     // Agent is not loaded yet or navigation replaced it.
   }
-  await chromeApi.scripting.executeScript({ target: { tabId }, files: ['page-agent-bootstrap.js'] });
+  try {
+    await chromeApi.scripting.executeScript({ target: { tabId }, files: ['page-agent-bootstrap.js'] });
+  } catch (error) {
+    // Injection needs a live activeTab grant for this tab; a tab switch,
+    // navigation to another origin, or closing/reopening the panel can
+    // revoke it. Keep the browser's reason, but tell the user the fix.
+    const detail = String(error?.message || error || '').slice(0, 200);
+    throw codedError(
+      `Sightline could not inject its page agent into this tab${detail ? ` (${detail})` : ''}. ${PAGE_AGENT_RETRY_GUIDANCE}`,
+      'PAGE_AGENT_INJECTION_FAILED',
+    );
+  }
   // Bounded backoff gives slower module imports time to finish without polling
   // indefinitely. Revalidate the task tab so a navigation cannot inherit approval.
   const retryDelays = [20, 40, 80, 120, 160, 200, 200, 200];
@@ -60,7 +73,7 @@ export async function ensurePageAgent(tabId, chromeApi = chrome) {
       if (response?.ok) return response;
     } catch { /* Bootstrap is still importing; retry within the fixed budget. */ }
   }
-  throw codedError('Sightline page agent did not become ready after bounded startup retries.', 'PAGE_AGENT_NOT_READY');
+  throw codedError(`Sightline page agent did not become ready after bounded startup retries. ${PAGE_AGENT_RETRY_GUIDANCE}`, 'PAGE_AGENT_NOT_READY');
 }
 
 export async function observeTab(tabId, chromeApi = chrome) {

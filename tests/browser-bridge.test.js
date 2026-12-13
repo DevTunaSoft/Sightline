@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSupportedPageUrl, observeActiveTab, observeTab, getTaskTab, captureTaskTabFrame } from '../extension/browser-bridge.js';
+import { isSupportedPageUrl, observeActiveTab, observeTab, getTaskTab, captureTaskTabFrame, ensurePageAgent, PAGE_AGENT_RETRY_GUIDANCE } from '../extension/browser-bridge.js';
 
 test('bridge rejects privileged/non-web URLs', () => {
   assert.equal(isSupportedPageUrl('https://example.com'),true);
@@ -102,9 +102,40 @@ test('bootstrap tolerates a slower module import without injecting twice', async
     },
     scripting:{executeScript:async()=>{injected++;}},
   };
-  const { ensurePageAgent } = await import('../extension/browser-bridge.js');
   const result=await ensurePageAgent(7,chromeApi);
   assert.equal(result.ok,true);
   assert.equal(injected,1);
   assert.equal(pingCount,5);
+});
+
+test('executeScript access failure keeps the browser reason and adds toolbar-retry guidance', async () => {
+  const chromeApi={
+    tabs:{
+      get:async id=>({id,url:'https://example.com/'}),
+      sendMessage:async()=>{ throw new Error('Could not establish connection. Receiving end does not exist.'); },
+    },
+    scripting:{executeScript:async()=>{ throw new Error('Cannot access contents of url "https://example.com/". Extension manifest must request permission to access this host.'); }},
+  };
+  await assert.rejects(
+    ()=>ensurePageAgent(7,chromeApi),
+    error=>error?.code==='PAGE_AGENT_INJECTION_FAILED'
+      && /Cannot access contents/.test(error.message)
+      && error.message.includes(PAGE_AGENT_RETRY_GUIDANCE)
+  );
+});
+
+test('PAGE_AGENT_NOT_READY keeps its code and adds toolbar-retry guidance', async () => {
+  const chromeApi={
+    tabs:{
+      get:async id=>({id,url:'https://example.com/'}),
+      sendMessage:async()=>{ throw new Error('no receiver'); },
+    },
+    scripting:{executeScript:async()=>{}},
+  };
+  await assert.rejects(
+    ()=>observeTab(7,chromeApi),
+    error=>error?.code==='PAGE_AGENT_NOT_READY'
+      && /did not become ready/.test(error.message)
+      && error.message.includes(PAGE_AGENT_RETRY_GUIDANCE)
+  );
 });

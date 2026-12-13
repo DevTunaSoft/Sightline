@@ -31,7 +31,7 @@
         </select>
         <label class="field-label task-label" for="agentGoal">Task</label>
         <textarea id="agentGoal" class="task-input" rows="3" maxlength="2000" placeholder="Example: Find Amazon emails older than six months and tell me how many match."></textarea>
-        <label class="field-label" for="agentDebuggerClicks"><input id="agentDebuggerClicks" type="checkbox"> Use debugger clicks (Chrome may show a debugging banner while attached)</label>
+        <label class="field-label" for="agentDebuggerClicks"><input id="agentDebuggerClicks" type="checkbox"> Use debugger clicks (off by default; attaches briefly only to the approved task tab after you confirm a click; Chrome may show a debugging banner — Cancel ends it)</label>
         <div class="actions">
           <button id="observePageBtn" class="subtle" type="button">Observe page</button><button id="browserSelfTestBtn" class="subtle" type="button">Run browser self-test</button><button id="yahooReadinessBtn" class="subtle" type="button">Yahoo readiness</button><button id="localAiSelfTestBtn" class="subtle" type="button">Test local AI</button>
           <button id="runTaskBtn" class="primary action-primary" type="button">Run task â</button>
@@ -87,7 +87,7 @@
         <label for="plannerModelInput" class="field-label">Planner model (browser tasks)</label>
         <input id="plannerModelInput" class="wide-select task-input" type="text" autocomplete="off" spellcheck="false" placeholder="Same as vision model if blank">
         <p class="note">Browser-task planning uses this model; vision analysis and screenshots keep using the installed vision model above. Enter any installed Ollama model name (a text-only model is fine). Leaving it blank resets the planner to the vision model.</p>
-        <p class="note"><span id="native-status" role="status">Windows companion: not checked</span></p>
+        <p class="note"><span id="native-status" role="status">Windows companion: not checked</span> — optional; browser-only use works without it. Clicking Refresh sends one ping; &ldquo;unavailable&rdquo; does not by itself distinguish a missing companion from a missing/unpermitted native host.</p>
         <p class="note">Connects only to Ollama at <code>127.0.0.1:11434</code>. Use an image-capable model. No API key, account, or cloud connection.</p>
         <div class="setup"><strong>First-time setup</strong><span>1. Install Ollama on your computer.</span><span>2. Run <code>ollama pull hf.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF:Q4_K_M</code>.</span><span>3. Set <code>OLLAMA_ORIGINS</code> to your extension ID and restart Ollama.</span><span>4. Click Refresh and select the model.</span></div>
       </section>
