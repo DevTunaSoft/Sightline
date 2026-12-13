@@ -133,9 +133,14 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
             // Attach watchdog (FlaUiAttachGuard): attach/GetMainWindow run on
             // the guard's worker thread bounded by EffectiveAttachTimeout,
             // and ALL remaining FlaUI/journal/mutation work stays on that
-            // thread so no FlaUI object crosses apartments. On attach
-            // timeout the guard throws before any of this body beyond attach
-            // can run; the inner catch returns a pre-mutation receipt.
+            // thread so no FlaUI object crosses apartments. Pre-commit work
+            // (resolve/property reads) is additionally bounded by
+            // TransactionTimeout until the worker marks committed immediately
+            // before TryBegin and rechecks the abandoned flag; on an
+            // uncommitted timeout the guard throws before the journal is
+            // touched and the inner catch returns a pre-mutation receipt.
+            // Once committed, the guard awaits this worker to completion
+            // instead of abandoning it.
             ActionReceipt? receipt;
             try
             {
@@ -143,7 +148,7 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
                     snapshot.ProcessId,
                     _runtimeOptions,
                     cancellationToken,
-                    (application, automation, window, isAbandoned) =>
+                    (application, automation, window, isAbandoned, markCommitted) =>
                     {
                         if (isAbandoned())
                             return null;
@@ -185,6 +190,18 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
                         // during attach, abort here without touching the
                         // journal or provider, so no mutation can land after
                         // a failure receipt has been returned.
+                        if (isAbandoned())
+                            return null;
+
+                        // Commit point (ordered volatile protocol, see
+                        // FlaUiAttachGuard): mark committed BEFORE the
+                        // abandoned recheck immediately below, itself
+                        // immediately before TryBegin. If the supervisor's
+                        // post-attach timeout already wrote the abandoned
+                        // flag, this recheck aborts before the journal; if
+                        // the supervisor reads committed first, it awaits
+                        // this worker instead of abandoning a begun mutation.
+                        markCommitted();
                         if (isAbandoned())
                             return null;
 
@@ -230,9 +247,11 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
             }
             catch (AttachTimeoutException)
             {
-                // Attach phase only: mutation cannot have begun and the
-                // journal is untouched (the abandoned worker rechecks the
-                // flag before TryBegin and disposes on its own thread).
+                // Attach timeout or uncommitted post-attach timeout:
+                // mutation cannot have begun and the journal is untouched
+                // (the abandoned worker rechecks the flag after marking
+                // committed, before TryBegin, and disposes on its own
+                // thread).
                 _circuitBreaker.RecordFailure(snapshot.ProcessId);
                 return Recorded(action, snapshot.ProcessId, started,
                     Fail(SightlineErrorCode.UiaUnavailable, "UI Automation attach timed out."));
