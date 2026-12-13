@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 // whole agent panel in the real side panel.
 const AGENT_PANEL_MANDATORY_IDS = [
   'agentTag', 'agentMode', 'agentGoal', 'localAiSelfTestBtn',
-  'observePageBtn', 'browserSelfTestBtn', 'yahooReadinessBtn',
+  'observePageBtn', 'browserSelfTestBtn', 'yahooReadinessBtn', 'researchPackBtn',
   'runTaskBtn', 'stopTaskBtn', 'cancelTaskBtn',
   'agentProgress', 'exportAgentReportBtn', 'confirmCard', 'confirmText',
   'confirmActionBtn', 'cancelActionBtn', 'modelSelect', 'agentDebuggerClicks',
