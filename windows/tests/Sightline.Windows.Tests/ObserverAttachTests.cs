@@ -236,19 +236,25 @@ public sealed class ObserverAttachTests
     }
 
     [Fact]
-    public async Task Focus_verifier_windowless_process_fails_fast_with_window_not_found()
+    public async Task Focus_verifier_bogus_hwnd_with_live_pid_fails_fast_with_window_not_found()
     {
-        if (!TestHostIsWindowless())
+        // int.MaxValue is never a live HWND on Windows; guard anyway in
+        // case handle reuse makes this precondition not hold. The pid is
+        // the live test-host pid (normally windowless), so only the HWND
+        // probe can fail here — proving the verifier selects by snapshot
+        // HWND, not by main window for the pid.
+        const long bogusHandle = int.MaxValue;
+        if (IsWindow((nint)bogusHandle))
             return;
 
         var processId = Environment.ProcessId;
         var leases = new ElementLeaseRegistry<WindowsElementLocator>(16);
-        leases.BeginSnapshot("focus-windowless", processId, 84);
+        leases.BeginSnapshot("focus-bogus-hwnd", processId, bogusHandle);
         var reference = leases.Register(new WindowsElementLocator("ApplyButton", "Apply", "Button"));
         var snapshot = new SemanticSnapshot(
-            SnapshotId: "focus-windowless",
+            SnapshotId: "focus-bogus-hwnd",
             ProcessId: processId,
-            WindowHandle: 84,
+            WindowHandle: bogusHandle,
             CapturedAt: DateTimeOffset.UtcNow,
             Elements: new[]
             {
@@ -268,7 +274,65 @@ public sealed class ObserverAttachTests
         Assert.Equal(SightlineErrorCode.WindowNotFound, receipt.ErrorCode);
         Assert.True(
             stopwatch.Elapsed < TimeSpan.FromSeconds(10),
-            $"Windowless focus verification took {stopwatch.Elapsed}; expected a fast failure.");
+            $"Bogus-HWND focus verification took {stopwatch.Elapsed}; expected a fast failure.");
+    }
+
+    [Fact]
+    public async Task Focus_verifier_owner_mismatch_fails_fast_with_window_not_found()
+    {
+        // Create a real window owned by this process, then claim a
+        // different snapshot pid for it. The HWND probe must fail closed
+        // (WindowNotFound) before any circuit/provider contact, mirroring
+        // the executor pre-check.
+        const uint wsPopup = 0x80000000;
+        var hwnd = CreateWindowExW(
+            0, "STATIC", null, wsPopup, 0, 0, 0, 0, nint.Zero, nint.Zero, nint.Zero, nint.Zero);
+        if (hwnd == 0)
+            return;
+
+        try
+        {
+            if (!IsWindow(hwnd))
+                return;
+
+            var handle = hwnd.ToInt64();
+            var ownerProcessId = Environment.ProcessId;
+            var mismatchedProcessId = ownerProcessId == int.MaxValue ? 0 : ownerProcessId + 4;
+            Assert.NotEqual(ownerProcessId, mismatchedProcessId);
+
+            var leases = new ElementLeaseRegistry<WindowsElementLocator>(16);
+            leases.BeginSnapshot("focus-owner-mismatch", mismatchedProcessId, handle);
+            var reference = leases.Register(new WindowsElementLocator("ApplyButton", "Apply", "Button"));
+            var snapshot = new SemanticSnapshot(
+                SnapshotId: "focus-owner-mismatch",
+                ProcessId: mismatchedProcessId,
+                WindowHandle: handle,
+                CapturedAt: DateTimeOffset.UtcNow,
+                Elements: new[]
+                {
+                    new SemanticElement(
+                        Ref: reference, Name: "Apply", AutomationId: "ApplyButton",
+                        ControlType: "Button", IsEnabled: true, Depth: 1)
+                },
+                Truncated: false,
+                TruncationReason: null);
+            var verifier = new FlaUiFocusVerifier(leases);
+
+            var stopwatch = Stopwatch.StartNew();
+            var receipt = await verifier.FocusAndVerifyAsync(snapshot, reference);
+            stopwatch.Stop();
+
+            Assert.False(receipt.Ok);
+            Assert.Equal(SightlineErrorCode.WindowNotFound, receipt.ErrorCode);
+            Assert.True(
+                stopwatch.Elapsed < TimeSpan.FromSeconds(10),
+                $"Owner-mismatch focus verification took {stopwatch.Elapsed}; expected a fast failure.");
+        }
+        finally
+        {
+            if (hwnd != 0)
+                DestroyWindow(hwnd);
+        }
     }
 
     [Fact]
