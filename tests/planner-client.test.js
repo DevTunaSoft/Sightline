@@ -157,6 +157,44 @@ test('planner client accepts post-action completion with successful receipt in o
   assert.deepEqual(decision,{done:true,result:'Clicked the Inbox button.'});
 });
 
+test('planner client does not waive premature done on a REPLAN_REQUIRED-only receipt timeline', async () => {
+  let calls=0;
+  const decision=await planNextAction({model:'gemma3:4b',goal:'open inbox',snapshot,timeline:[{n:1,action:{action:'click',ref:'@e1'},receipt:{ok:true,code:'REPLAN_REQUIRED',recoveredFrom:'STALE_SNAPSHOT'}}]},async()=>{
+    calls+=1;
+    const content=calls===1
+      ? '{"done":true,"result":"Clicked the Inbox button."}'
+      : '{"done":false,"action":{"action":"click","ref":"@e1"}}';
+    return new Response(JSON.stringify({message:{content}}),{status:200});
+  });
+  assert.equal(calls,2);
+  assert.equal(decision.action.ref,'@e1');
+});
+
+test('planner client does not waive premature done on unverified-effect receipts, but a proven receipt still waives', async () => {
+  for(const receipt of [{ok:true,code:'NO_VERIFIED_EFFECT'},{ok:true,siteVerification:{applicable:true,verified:false}}]) {
+    let calls=0;
+    const decision=await planNextAction({model:'gemma3:4b',goal:'open inbox',snapshot,timeline:[{n:1,action:{action:'click',ref:'@e1'},receipt}]},async()=>{
+      calls+=1;
+      const content=calls===1
+        ? '{"done":true,"result":"Clicked the Inbox button."}'
+        : '{"done":false,"action":{"action":"click","ref":"@e1"}}';
+      return new Response(JSON.stringify({message:{content}}),{status:200});
+    });
+    assert.equal(calls,2,JSON.stringify(receipt));
+    assert.equal(decision.action.ref,'@e1');
+  }
+  let calls=0;
+  const decision=await planNextAction({model:'gemma3:4b',goal:'open inbox',snapshot,timeline:[
+    {n:1,action:{action:'click',ref:'@e1'},receipt:{ok:true,code:'REPLAN_REQUIRED'}},
+    {n:2,action:{action:'click',ref:'@e1'},receipt:{ok:true}},
+  ]},async()=>{
+    calls+=1;
+    return new Response(JSON.stringify({message:{content:'{"done":true,"result":"Clicked the Inbox button."}'}}),{status:200});
+  });
+  assert.equal(calls,1);
+  assert.deepEqual(decision,{done:true,result:'Clicked the Inbox button.'});
+});
+
 test('planner client accepts informational completion with empty timeline in one call', async () => {
   let calls=0;
   const decision=await planNextAction({model:'gemma3:4b',goal:'confirm inbox is visible',snapshot,timeline:[]},async()=>{

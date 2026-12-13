@@ -158,6 +158,10 @@ test('isActionClaimResult detects past-tense action claims deterministically', (
     'Saved the settings',
     'Searched for mail about invoices',
     'Expanded the thread',
+    'Closed the dialog',
+    'Collapsed the thread',
+    'Waited for the page to load',
+    'Verified the results',
     'I have already clicked @e1.',
   ]) assert.equal(isActionClaimResult(text),true,text);
 });
@@ -166,6 +170,22 @@ test('isActionClaimResult is false for empty and non-action results', () => {
   for(const text of ['', '   ', null, undefined, 42, {}, [], 'Finished', 'The goal is already satisfied.', 'Search results are shown on the page.', 'The inbox is visible.', 'clickedthrough']) {
     assert.equal(isActionClaimResult(text),false,String(text));
   }
+});
+
+test('isActionClaimResult is false for attributive state words, not action claims', () => {
+  for(const text of [
+    'The Sent folder is visible.',
+    'Selected filters are shown.',
+    'Selected filters are visible.',
+    'The Sent Items folder is visible.',
+    'Closed folder is visible.',
+  ]) assert.equal(isActionClaimResult(text),false,text);
+  // Suppression is per match, not per result: a real claim in the same
+  // result, or a listed word used as the object of a real claim, still counts.
+  assert.equal(isActionClaimResult('The Sent folder is visible and I clicked @e1.'),true);
+  assert.equal(isActionClaimResult('Opened the Sent folder.'),true);
+  assert.equal(isActionClaimResult('I have selected the filters.'),true);
+  assert.equal(isActionClaimResult('The message was sent.'),true);
 });
 
 test('planner fails closed when a long multilingual page could overflow token context', () => {

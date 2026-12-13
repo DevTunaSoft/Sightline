@@ -132,11 +132,26 @@ export function makePlannerPayload({ model, goal, snapshot, timeline = [], mode 
 // Deterministic detector for past-tense claims that an action was already
 // performed. Used only to reject premature done:true without a receipt
 // (fail-closed); never to synthesize an action from result text.
-const ACTION_CLAIM_PATTERN = /\b(?:clicked|tapped|opened|navigated|typed|entered|filled|submitted|selected|unchecked|checked|cleared|scrolled|pressed|sent|deleted|saved|searched|expanded)\b/i;
+const ACTION_CLAIM_PATTERN = /\b(?:clicked|tapped|opened|closed|navigated|typed|entered|filled|submitted|selected|unchecked|checked|cleared|scrolled|pressed|sent|deleted|saved|searched|expanded|collapsed|waited|verified)\b/gi;
+// A listed word used as an attributive adjective before its noun in a
+// stative clause ("The Sent folder is visible", "Selected filters are
+// shown") describes current state, not a claim that an action was just
+// performed. Only that construction is suppressed, per match: every
+// other match remains fail-closed, including direct claims ("Selected
+// the filters"), passive claims ("The message was sent"), and a real
+// claim appearing alongside a state clause in the same result.
+const ATTRIBUTIVE_STATE_PATTERN = /^\s+(?:[A-Za-z0-9][A-Za-z0-9'-]*\s+){1,2}(?:is|are|was|were|seems|appears|remains)\s+(?:now\s+|currently\s+)?(?:visible|shown|displayed|present|available|open)\b/i;
 
 export function isActionClaimResult(text) {
   if (typeof text !== 'string' || !text.trim()) return false;
-  return ACTION_CLAIM_PATTERN.test(text);
+  ACTION_CLAIM_PATTERN.lastIndex = 0;
+  let match;
+  while ((match = ACTION_CLAIM_PATTERN.exec(text)) !== null) {
+    const after = text.slice(match.index + match[0].length);
+    if (ATTRIBUTIVE_STATE_PATTERN.test(after)) continue;
+    return true;
+  }
+  return false;
 }
 
 function unwrapJsonText(raw) {
