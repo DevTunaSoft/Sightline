@@ -112,3 +112,57 @@ test('retry includes bounded rejected model output and ends with trusted guardra
   assert.match(second.at(-1).content,/untrusted/i);
   assert.ok(second.reduce((n,m)=>n+m.content.length,0)<=18000);
 });
+
+test('planner client retries premature done:true action claim then returns valid action', async () => {
+  const payloads=[];
+  let calls=0;
+  const decision=await planNextAction({model:'gemma3:4b',goal:'open inbox',snapshot,timeline:[]},async(_url,options)=>{
+    payloads.push(JSON.parse(options.body));
+    calls+=1;
+    const content=calls===1
+      ? '{"done":true,"result":"Clicked the Inbox button."}'
+      : '{"done":false,"action":{"action":"click","ref":"@e1"}}';
+    return new Response(JSON.stringify({message:{content}}),{status:200});
+  });
+  assert.equal(calls,2);
+  assert.equal(decision.done,false);
+  assert.equal(decision.action.ref,'@e1');
+  const correction=payloads[1].messages.at(-1).content;
+  assert.match(correction,/PREMATURE_DONE/);
+  assert.match(correction,/not claim an action was performed/i);
+  assert.match(correction,/return done:false/i);
+  assert.match(correction,/done:true only if.*snapshot\/receipts prove/i);
+});
+
+test('planner client rejects after two premature done:true action claims', async () => {
+  let calls=0;
+  await assert.rejects(()=>planNextAction({model:'gemma3:4b',goal:'open inbox',snapshot,timeline:[]},async()=>{
+    calls+=1;
+    return new Response(JSON.stringify({message:{content:'{"done":true,"result":"Clicked the Inbox button."}'}}),{status:200});
+  }),(error)=>{
+    assert.equal(error.code,'PREMATURE_DONE');
+    assert.match(error.message,/prematurely claimed completion/i);
+    return true;
+  });
+  assert.equal(calls,2);
+});
+
+test('planner client accepts post-action completion with successful receipt in one call', async () => {
+  let calls=0;
+  const decision=await planNextAction({model:'gemma3:4b',goal:'open inbox',snapshot,timeline:[{n:1,action:{action:'click',ref:'@e1'},receipt:{ok:true}}]},async()=>{
+    calls+=1;
+    return new Response(JSON.stringify({message:{content:'{"done":true,"result":"Clicked the Inbox button."}'}}),{status:200});
+  });
+  assert.equal(calls,1);
+  assert.deepEqual(decision,{done:true,result:'Clicked the Inbox button.'});
+});
+
+test('planner client accepts informational completion with empty timeline in one call', async () => {
+  let calls=0;
+  const decision=await planNextAction({model:'gemma3:4b',goal:'confirm inbox is visible',snapshot,timeline:[]},async()=>{
+    calls+=1;
+    return new Response(JSON.stringify({message:{content:'{"done":true,"result":"The inbox is visible and the goal is satisfied."}'}}),{status:200});
+  });
+  assert.equal(calls,1);
+  assert.deepEqual(decision,{done:true,result:'The inbox is visible and the goal is satisfied.'});
+});
