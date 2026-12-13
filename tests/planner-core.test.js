@@ -9,6 +9,24 @@ test('planner payload marks page data untrusted and stays JSON-only', () => {
   assert.equal(payload.format,'json'); assert.match(payload.messages[0].content,/UNTRUSTED DATA/); assert.match(payload.messages[0].content,/one next action/i);
 });
 
+test('planner prompt shows literal done/action envelope examples, never string actions', () => {
+  const payload=makePlannerPayload({model:'gemma3:4b',goal:'search mail',snapshot});
+  const prompt=payload.messages[0].content;
+  assert.match(prompt,/\{"done":false,"action":\{"action":"click","ref":"@e4"\}\}/);
+  assert.match(prompt,/\{"done":false,"action":\{"action":"read","ref":"@e1"\}\}/);
+  assert.match(prompt,/\{"done":false,"action":\{"action":"type","ref":"@e1","text":"query"\}\}/);
+  assert.match(prompt,/\{"done":true,"result":".*"\}/);
+  assert.match(prompt,/nested object/i);
+  assert.match(prompt,/never a function-call string/i);
+  assert.match(prompt,/click\(ref: @e4\)/);
+});
+
+test('planner rejects string-action/missing-done payload (gemma3 characterization)', () => {
+  assert.throws(()=>parsePlannerDecision('{"action":"click(ref: @e4)"}',snapshot),/explicitly set done/);
+  assert.throws(()=>parsePlannerDecision('{"action":{"action":"click","ref":"@e1"}}',snapshot),/explicitly set done/);
+  assert.throws(()=>parsePlannerDecision('{"done":false,"action":"click(ref: @e1)"}',snapshot),/invalid action/);
+});
+
 test('planner decision accepts only typed action using current refs', () => {
   assert.deepEqual(parsePlannerDecision('{"done":false,"action":{"action":"click","ref":"@e1"}}',snapshot),{done:false,action:{action:'click',ref:'@e1'}});
   assert.throws(()=>parsePlannerDecision('{"done":false,"action":{"action":"click","ref":"@e99"}}',snapshot),/not present/);

@@ -28,6 +28,26 @@ test('planner client performs at most one bounded repair retry for malformed JSO
   assert.equal(decision.action.ref,'@e1');
 });
 
+test('planner client retry after string-action/missing-done payload includes concrete envelope example', async () => {
+  const payloads=[];
+  let calls=0;
+  const decision=await planNextAction({model:'gemma3:4b',goal:'open inbox',snapshot},async(_url,options)=>{
+    payloads.push(JSON.parse(options.body));
+    calls+=1;
+    const content=calls===1 ? '{"action":"click(ref: @e1)"}' : '{"done":false,"action":{"action":"click","ref":"@e1"}}';
+    return new Response(JSON.stringify({message:{content}}),{status:200});
+  });
+  assert.equal(calls,2);
+  assert.equal(decision.action.ref,'@e1');
+  assert.equal(payloads.length,2);
+  const correction=payloads[1].messages.at(-1).content;
+  assert.equal(payloads[1].messages.at(-1).role,'system');
+  assert.match(correction,/\{"done":false,"action":\{"action":"click","ref":"@e4"\}\}/);
+  assert.match(correction,/missing "done"/);
+  assert.match(correction,/nested action object/i);
+  assert.match(correction,/nested object/i);
+});
+
 test('planner client never loops beyond two malformed attempts', async () => {
   let calls=0;
   await assert.rejects(()=>planNextAction({model:'gemma3:4b',goal:'x',snapshot},async()=>{
