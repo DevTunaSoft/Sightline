@@ -6,6 +6,7 @@ import {
   extractResearchFacts,
   RESEARCH_EXTRACT_LIMITS,
 } from '../extension/skills/research-extract.js';
+import { skillForUrl, listSkills } from '../extension/skill-registry.js';
 
 const fixtureUrl = new URL('./fixtures/research-page-snapshot.json', import.meta.url);
 const loadFixture = async () => JSON.parse(await readFile(fixtureUrl, 'utf8'));
@@ -328,4 +329,25 @@ test('detectBlocker uses UI element names only; body-text mentions do not block 
 
   assert.equal(researchExtractSkill.detectBlocker(null), null);
   assert.equal(researchExtractSkill.detectBlocker({}), null);
+});
+
+test('registry lists research-extract but selects it only with explicit research intent', () => {
+  assert.deepEqual(listSkills().map(skill => skill.id), ['yahoo-mail', 'research-extract']);
+  assert.deepEqual(
+    listSkills().find(skill => skill.id === 'research-extract'),
+    { id: 'research-extract', name: 'Research Extract', version: 1, domain: null },
+  );
+  // Generic web page + no/generic task intent: not selected (no planner hijack).
+  assert.equal(skillForUrl('https://example.com/a'), null);
+  assert.equal(skillForUrl('https://example.com/a', { goal: 'click submit' }), null);
+  // Explicit research/extract intent selects it on a generic page...
+  assert.equal(
+    skillForUrl('https://example.com/a', { goal: 'extract the facts from this page' })?.id,
+    'research-extract',
+  );
+  // ...but Yahoo Mail hosts stay owned by the yahoo-mail skill.
+  assert.equal(
+    skillForUrl('https://mail.yahoo.com/inbox', { goal: 'extract the facts from this page' })?.id,
+    'yahoo-mail',
+  );
 });
