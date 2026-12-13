@@ -112,8 +112,10 @@ function exportAgentReport() {
   const link = document.createElement('a');
   link.href = url;
   link.download = `sightline-agent-report-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  document.body.appendChild(link);
   link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 function resolveConfirmation(value) {
@@ -200,8 +202,10 @@ async function extractResearchPack() {
     const link = document.createElement('a');
     link.href = url;
     link.download = `sightline-research-${new Date().toISOString().replace(/[:.]/g, '-')}.md`;
+    document.body.appendChild(link);
     link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
     addProgress('Research pack extracted', `${pack.facts?.title || 'Untitled'} — headings=${counts.headings}, links=${counts.links}, snippets=${counts.snippets}`);
   } catch (error) {
     addProgress('Research pack failed', withPageAccessGuidance(error));
@@ -436,8 +440,10 @@ async function runTask() {
         const link = document.createElement('a');
         link.href = url;
         link.download = `sightline-ip-addresses-${new Date().toISOString().replace(/[:.]/g, '-')}.xlsx`;
+        document.body.appendChild(link);
         link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 0);
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
         addProgress('Exported', `${collectedAddresses.length} IP address(es) to workbook`);
       } catch (error) {
         addProgress('Export failed', error.message);
