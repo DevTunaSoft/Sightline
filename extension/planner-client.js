@@ -4,6 +4,12 @@ import { makePlannerPayload, parsePlannerDecision, isActionClaimResult, PLANNER_
 export const PLANNER_REQUEST_TIMEOUT_MS = 90000;
 export const PLANNER_MAX_ATTEMPTS = 2;
 
+// A receipt waives the premature-done gate only if it proves an effect.
+// ok:true alone is not enough: REPLAN_REQUIRED is a pseudo-success for
+// stale-snapshot recovery (the action produced no proven effect), and
+// codes signalling unknown/unverified effect never prove one either.
+const NON_PROVING_RECEIPT_CODES = new Set(['REPLAN_REQUIRED', 'NO_VERIFIED_EFFECT', 'UNKNOWN_EFFECT']);
+
 async function responseError(response) {
   const text = await response.text();
   try { return JSON.parse(text)?.error || text.slice(0, 240) || `HTTP ${response.status}`; }
@@ -60,7 +66,15 @@ export async function planNextAction(args, fetchImpl = fetch, signal, requestOpt
         const decision = parsePlannerDecision(content, presentedPage);
         if (decision.done === true) {
           const timeline = Array.isArray(args?.timeline) ? args.timeline : [];
-          const hasSuccessfulReceipt = timeline.some(item => item?.receipt?.ok === true);
+          // Mirror verifyBrowserReceipt: an applicable site verification
+          // that did not verify does not prove an effect, even on an
+          // otherwise ok:true receipt.
+          const hasSuccessfulReceipt = timeline.some(item => {
+            const receipt = item?.receipt;
+            if (receipt?.ok !== true || NON_PROVING_RECEIPT_CODES.has(receipt?.code)) return false;
+            if (receipt.siteVerification?.applicable === true && receipt.siteVerification.verified !== true) return false;
+            return true;
+          });
           if (!hasSuccessfulReceipt && isActionClaimResult(decision.result)) {
             const error = new Error('Planner prematurely claimed completion: result describes an action as performed but no successful receipt proves it.');
             error.code = 'PREMATURE_DONE';
