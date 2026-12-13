@@ -19,6 +19,7 @@
         <div class="eyebrow">SEE MORE. UNDERSTAND FASTER.</div>
         <h1>Ask your screen<br><em>anything.</em></h1>
         <p>A private local-first agent for websites, screens, and video. It can observe a page, reason about it, and perform bounded browser actions.</p>
+        <p class="note"><a class="text-btn" href="#settings">Go to settings ↓</a></p>
       </section>
 
       <section class="surface agent-surface" aria-labelledby="agent-heading">
@@ -80,8 +81,8 @@
         <div class="actions"><button id="exportBtn" class="subtle">Export notes (.md)</button><button id="exportJsonBtn" class="subtle">Export data (.json)</button></div>
       </section>
 
-      <section class="surface" aria-labelledby="settings-heading">
-        <div class="section-head"><h2 id="settings-heading">05 <span>Local AI engine</span></h2></div>
+      <section class="surface" id="settings" aria-labelledby="settings-heading">
+        <div class="section-head"><h2 id="settings-heading">05 <span>Settings · Local AI engine</span></h2></div>
         <label for="modelSelect" class="field-label">Installed vision model</label>
         <div class="model-row"><select id="modelSelect"><option value="hf.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF:Q4_K_M">SmolVLM2-2.2B (GGUF Q4)</option></select><button class="subtle" id="refreshModels" type="button">Refresh</button></div>
         <label for="plannerModelInput" class="field-label">Planner model (browser tasks)</label>
