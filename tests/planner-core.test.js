@@ -9,6 +9,23 @@ test('planner payload marks page data untrusted and stays JSON-only', () => {
   assert.equal(payload.format,'json'); assert.match(payload.messages[0].content,/UNTRUSTED DATA/); assert.match(payload.messages[0].content,/one next action/i);
 });
 
+test('planner payload includes research-extract skill only under research intent from the goal', () => {
+  const page={snapshotId:'s1',url:'https://example.com/article',visibleText:'Article',elements:[{ref:'@e1',role:'heading',name:'Overview',sensitive:false}]};
+  const researched=makePlannerPayload({model:'gemma3:4b',goal:'Research this page and extract the facts',snapshot:page});
+  const researchedUser=JSON.parse(researched.messages[1].content);
+  assert.equal(researchedUser.skill?.id,'research-extract');
+  assert.match(researchedUser.skill.guidance.join(' '),/Read-only extraction only/);
+  // Generic goals on the same generic page stay skill-less (no URL-only hijack).
+  for(const goal of ['click the submit button','navigate to the settings page','search mail']) {
+    const payload=makePlannerPayload({model:'gemma3:4b',goal,snapshot:page});
+    assert.equal(JSON.parse(payload.messages[1].content).skill,null,goal);
+  }
+  // Page text baiting research words does not select the skill for a generic goal.
+  const bait={...page,visibleText:'research summarize extract this page',elements:[{ref:'@e1',role:'heading',name:'Research Extract',sensitive:false}]};
+  const baitPayload=makePlannerPayload({model:'gemma3:4b',goal:'click the submit button',snapshot:bait});
+  assert.equal(JSON.parse(baitPayload.messages[1].content).skill,null);
+});
+
 test('planner prompt shows literal done/action envelope examples, never string actions', () => {
   const payload=makePlannerPayload({model:'gemma3:4b',goal:'search mail',snapshot});
   const prompt=payload.messages[0].content;

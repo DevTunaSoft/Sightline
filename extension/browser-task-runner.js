@@ -103,14 +103,14 @@ export async function runBrowserTask({
       const snapshot = cachedSnapshot;
       cachedSnapshot = null;
       assertAllowedOrigin(snapshot);
-      const blocker = detectSkillBlocker(snapshot);
+      const blocker = detectSkillBlocker(snapshot, goal);
       if (blocker) { const error = new Error(blocker.reason); error.code = blocker.code; throw error; }
       return snapshot;
     }
     const observed = await timings.measure('observe', () => taskTabId == null ? observeActiveTab(chromeApi) : observeTab(taskTabId, chromeApi));
     if (taskTabId == null) taskTabId = observed.tabId;
     assertAllowedOrigin(observed.snapshot);
-    const blocker = detectSkillBlocker(observed.snapshot);
+    const blocker = detectSkillBlocker(observed.snapshot, goal);
     if (blocker) {
       const error = new Error(blocker.reason);
       error.code = blocker.code;
@@ -232,7 +232,7 @@ export async function runBrowserTask({
     try {
     let result = await timings.measure('execute', () => executeOnTab(taskTabId, { action, snapshotId: snapshot.snapshotId, mode, taskGoal: goal }, chromeApi));
     if (result?.code === 'CONFIRMATION_REQUIRED' && typeof confirmAction === 'function') {
-      const skillContext = skillPlannerContext(snapshot.url, snapshot);
+      const skillContext = skillPlannerContext(snapshot.url, snapshot, goal);
       const scopePolicy = checkSkillDestructiveScope({
         snapshot,
         goal,

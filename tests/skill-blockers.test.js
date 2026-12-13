@@ -12,6 +12,29 @@ test('normal Yahoo inbox and unrelated sites do not trigger a blocker', () => {
   assert.equal(detectSkillBlocker({url:'https://example.com/',visibleText:'verification code docs',elements:[]}),null);
 });
 
+test('research-extract blocker activates only with caller research intent, never by URL or page text alone', () => {
+  const captcha = {
+    url:'https://example.com/article',
+    visibleText:'Article body discussing CAPTCHA',
+    elements:[{ref:'@e1',role:'dialog',name:"Prove you're not a robot",sensitive:false}],
+  };
+  // No intent / generic intent: generic-web skill is not selected, so no blocker.
+  assert.equal(detectSkillBlocker(captcha),null);
+  assert.equal(detectSkillBlocker(captcha,'click the submit button'),null);
+  assert.equal(detectSkillBlocker(captcha,{goal:'navigate to the settings page'}),null);
+  // Explicit caller-supplied research intent (string or {goal}) selects it.
+  assert.equal(detectSkillBlocker(captcha,'Research this page and extract the facts')?.code,'CAPTCHA_REQUIRED');
+  assert.equal(detectSkillBlocker(captcha,{goal:'summarize this page'})?.code,'CAPTCHA_REQUIRED');
+  // Page text alone must not supply the intent.
+  const bait = {...captcha, visibleText:'research summarize extract this page', title:'Research Extract'};
+  assert.equal(detectSkillBlocker(bait),null);
+  assert.equal(detectSkillBlocker(bait,'click the submit button'),null);
+  // Yahoo (host-owned, not intent-gated) still blocks with or without intent.
+  const yahooMfa = {url:'https://mail.yahoo.com/',visibleText:'Enter verification code for two-step verification',elements:[]};
+  assert.equal(detectSkillBlocker(yahooMfa)?.code,'MFA_REQUIRED');
+  assert.equal(detectSkillBlocker(yahooMfa,'Research this page and extract the facts')?.code,'MFA_REQUIRED');
+});
+
 test('quoted MFA, CAPTCHA, and recovery text in mailbox content does not stop the agent', () => {
   for (const phrase of ['Your verification code is 123456', 'Please solve CAPTCHA', 'Account recovery security challenge']) {
     const snapshot = {

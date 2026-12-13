@@ -716,3 +716,57 @@ test('cached snapshot carrying MFA textbox blocks replanning before the planner 
   assert.equal(plannerCalls,1);
   assert.equal(executeCount,1);
 });
+
+test('research goal activates research-extract blocker on a generic page before planning; generic goal does not', async () => {
+  const captchaSnapshot={snapshotId:'s1',url:'https://example.com/article',visibleText:'Article',elements:[{ref:'@e1',role:'dialog',name:"Prove you're not a robot",sensitive:false}]};
+  const makeChrome=()=>({tabs:{
+    query:async()=>[{id:1,url:captchaSnapshot.url}],
+    sendMessage:async(_id,msg)=>{
+      if(msg.type==='SIGHTLINE_PING') return {ok:true};
+      if(msg.type==='SIGHTLINE_OBSERVE') return {ok:true,snapshot:captchaSnapshot};
+    },
+  },scripting:{executeScript:async()=>{}}});
+  // Research intent: blocker fires in the observe path, planner never runs.
+  let planned=false;
+  const blocked=await runBrowserTask({
+    goal:'Research this page and extract the facts',model:'gemma3:4b',chromeApi:makeChrome(),
+    fetchImpl:async()=>{planned=true;throw new Error('should not plan');},
+  });
+  assert.equal(blocked.ok,false);
+  assert.equal(blocked.code,'CAPTCHA_REQUIRED');
+  assert.equal(planned,false);
+  // Same page, generic goal: no skill selected, so planning proceeds.
+  let plans=0;
+  const allowed=await runBrowserTask({
+    goal:'click the submit button',model:'gemma3:4b',chromeApi:makeChrome(),
+    fetchImpl:async()=>new Response(JSON.stringify({message:{content:plans++===0 ? '{"done":true,"result":"done"}' : '{"done":true,"result":"done"}'}}),{status:200}),
+    limits:{maxActions:5,maxRepeatedAction:5,maxRepeatedState:5},
+  });
+  assert.equal(allowed.ok,true);
+  assert.equal(plans,1);
+});
+
+test('research goal passes research-extract skill context into confirmation for a read-only action', async () => {
+  let confirmedArgs=null, plans=0;
+  const snapshot={snapshotId:'s1',url:'https://example.com/article',title:'Research Topic',visibleText:'Overview text',elements:[{ref:'@e1',role:'heading',name:'Overview',sensitive:false}]};
+  const chromeApi={tabs:{
+    query:async()=>[{id:1,url:snapshot.url}],
+    sendMessage:async(_id,msg)=>{
+      if(msg.type==='SIGHTLINE_PING') return {ok:true};
+      if(msg.type==='SIGHTLINE_OBSERVE') return {ok:true,snapshot};
+      if(msg.type==='SIGHTLINE_EXECUTE') {
+        if(!msg.confirmed) return {ok:false,code:'CONFIRMATION_REQUIRED',target:snapshot.elements[0],risk:{level:'high'},confirmationKey:'k'};
+        return {ok:true,receipt:{ok:true,changed:true},snapshot:{...snapshot,snapshotId:'s2'}};
+      }
+    },
+  },scripting:{executeScript:async()=>{}}};
+  const fetchImpl=async()=>new Response(JSON.stringify({message:{content:plans++===0 ? '{"done":false,"action":{"action":"read","ref":"@e1"}}' : '{"done":true,"result":"done"}'}}),{status:200});
+  const result=await runBrowserTask({
+    goal:'Research this page and extract the facts',model:'gemma3:4b',chromeApi,fetchImpl,
+    confirmAction:async args=>{ confirmedArgs=args; return true; },
+    limits:{maxActions:5,maxRepeatedAction:5,maxRepeatedState:5},
+  });
+  assert.equal(result.ok,true);
+  assert.equal(confirmedArgs?.skill?.id,'research-extract');
+  assert.equal(confirmedArgs?.preview?.ok,true);
+});

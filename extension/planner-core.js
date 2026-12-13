@@ -87,7 +87,7 @@ export function makePlannerPayload({ model, goal, snapshot, timeline = [], mode 
   const page = compactPlannerSnapshot(snapshot);
   const allowedModes = new Set(['observe','assist','autonomous']);
   const safeMode = allowedModes.has(mode) ? mode : 'assist';
-  const skill = skillPlannerContext(snapshot.url, page);
+  const skill = skillPlannerContext(snapshot.url, page, task);
   const messages = [
     {
       role: 'system',
