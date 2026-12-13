@@ -102,6 +102,7 @@ export function makePlannerPayload({ model, goal, snapshot, timeline = [], mode 
         'Allowed actions: read(ref), click(ref), type(ref,text,replace?), clear(ref), select(ref,value), check(ref), uncheck(ref), scroll(direction,amount), navigate(url), pressKey(key), wait(ms), verify(expect,ref?).',
         'Reply envelope (copy this shape exactly; replace @e4 with a presented ref): {"done":false,"action":{"action":"click","ref":"@e4"}}. The inner "action" is a nested object, never a function-call string such as "click(ref: @e4)". Other examples: {"done":false,"action":{"action":"read","ref":"@e1"}} and {"done":false,"action":{"action":"type","ref":"@e1","text":"query"}}. Every non-complete reply must set "done":false explicitly.',
         'To declare the goal complete use {"done":true,"result":"short summary"}.',
+        'Never claim an action was performed. If the next step is an action, return done:false with that action object. Return done:true only when the goal is already satisfied by the current snapshot/state.',
         'If the semantic snapshot is genuinely insufficient and the task depends on visual layout/image content, you may request one visual fallback with {"done":false,"needVision":true,"reason":"short reason"}.',
         'Return exactly one JSON object: completion, one action, or a bounded visual-fallback request.'
       ].join(' ')

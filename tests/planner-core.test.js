@@ -36,6 +36,7 @@ test('planner prompt shows literal done/action envelope examples, never string a
   assert.match(prompt,/nested object/i);
   assert.match(prompt,/never a function-call string/i);
   assert.match(prompt,/click\(ref: @e4\)/);
+  assert.ok(prompt.includes('Never claim an action was performed. If the next step is an action, return done:false with that action object. Return done:true only when the goal is already satisfied by the current snapshot/state.'));
 });
 
 test('planner rejects string-action/missing-done payload (gemma3 characterization)', () => {

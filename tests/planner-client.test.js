@@ -46,6 +46,7 @@ test('planner client retry after string-action/missing-done payload includes con
   assert.match(correction,/missing "done"/);
   assert.match(correction,/nested action object/i);
   assert.match(correction,/nested object/i);
+  assert.ok(correction.includes('Never claim an action was performed. If the next step is an action, return done:false with that action object. Return done:true only when the goal is already satisfied by the current snapshot/state.'));
 });
 
 test('planner client never loops beyond two malformed attempts', async () => {
