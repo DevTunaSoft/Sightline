@@ -78,8 +78,11 @@ public sealed class FlaUiFocusVerifier : IDesktopFocusVerifier
             // Attach watchdog (FlaUiAttachGuard): attach/GetMainWindow and
             // all remaining FlaUI work stay on the guard's worker thread
             // bounded by EffectiveAttachTimeout; only the managed receipt
-            // crosses back. On timeout the abandoned worker rechecks the
-            // flag before resolving/focusing and disposes on its own thread.
+            // crosses back. Pre-commit work is additionally bounded by
+            // TransactionTimeout until markCommitted() immediately before
+            // Focus(); on an uncommitted timeout the abandoned worker
+            // rechecks the flag before resolving/focusing and disposes on
+            // its own thread.
             FocusReceipt? receipt;
             try
             {
@@ -87,7 +90,7 @@ public sealed class FlaUiFocusVerifier : IDesktopFocusVerifier
                     snapshot.ProcessId,
                     _runtimeOptions,
                     cancellationToken,
-                    (application, automation, window, isAbandoned) =>
+                    (application, automation, window, isAbandoned, markCommitted) =>
                     {
                         if (isAbandoned())
                             return null;
@@ -119,6 +122,14 @@ public sealed class FlaUiFocusVerifier : IDesktopFocusVerifier
                             return HealthyFailure(elementRef, snapshot.ProcessId, started,
                                 SightlineErrorCode.ControlNotActionable, "Target cannot accept keyboard focus.");
 
+                        if (isAbandoned())
+                            return null;
+
+                        // Commit point (see FlaUiAttachGuard): Focus has no
+                        // journal, but it must not act after the supervisor
+                        // timed out. Mark committed, then recheck abandoned
+                        // immediately before Focus().
+                        markCommitted();
                         if (isAbandoned())
                             return null;
 
