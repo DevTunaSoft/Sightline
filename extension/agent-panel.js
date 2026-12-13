@@ -31,10 +31,13 @@ function sync() {
   ui.observe.disabled = state.running;
   ui.selfTest.disabled = state.running;
   ui.yahooReadiness.disabled = state.running;
-  ui.researchPack.disabled = state.running;
+  if (ui.researchPack) ui.researchPack.disabled = state.running;
   ui.aiTest.disabled = state.running;
-  ui.stop.disabled = !state.running;
-  ui.taskCancel.disabled = !state.running;
+  // Pause/Cancel only abort a running browser task (state.controller).
+  // Read-only local operations such as research-pack extraction run
+  // without a controller, so there is nothing for them to abort.
+  ui.stop.disabled = !state.running || !state.controller;
+  ui.taskCancel.disabled = !state.running || !state.controller;
   ui.report.disabled = state.running || !state.lastReport;
   ui.mode.disabled = state.running;
   ui.goal.disabled = state.running;
@@ -183,6 +186,8 @@ async function observePage() {
 
 async function extractResearchPack() {
   if (state.running) return;
+  state.stopIntent = null;
+  state.controller = null;
   state.running = true;
   clearProgress('Extracting research pack from the active tab…');
   sync();
@@ -211,6 +216,7 @@ async function extractResearchPack() {
     addProgress('Research pack failed', withPageAccessGuidance(error));
   } finally {
     state.running = false;
+    state.stopIntent = null;
     sync();
   }
 }
@@ -506,6 +512,11 @@ async function runTask() {
 }
 
 function pauseTask() {
+  // No abortable task (idle, extracting a research pack, or another
+  // read-only local operation): do not record a stop intent or claim
+  // progress that cannot happen, and never leak a stale intent into
+  // the next task.
+  if (!state.controller) return;
   state.stopIntent = 'pause';
   state.controller?.abort();
   if (state.pendingConfirmation) resolveConfirmation(false);
@@ -513,6 +524,7 @@ function pauseTask() {
 }
 
 function cancelTask() {
+  if (!state.controller) return;
   state.stopIntent = 'cancel';
   state.controller?.abort();
   if (state.pendingConfirmation) resolveConfirmation(false);
