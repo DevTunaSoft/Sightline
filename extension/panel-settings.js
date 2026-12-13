@@ -2,11 +2,22 @@ import { DEFAULT_MODEL, assertModelName } from './vision-core.js';
 
 // Durable panel preferences in chrome.storage.local (single versioned key).
 //
-// This stores ONLY: operating mode, model name, and the debugger-clicks
-// toggle. No typed text, goals, URLs, snapshots, or secrets ever pass
-// through here. The panel has one model select, shared by vision analysis
-// (panel.js) and the browser-task planner (agent-panel.js), so a single
-// `model` field serves both; there is no separate planner/vision model.
+// This stores ONLY: operating mode, vision model name, planner model
+// name, and the debugger-clicks toggle. No typed text, goals, URLs,
+// snapshots, or secrets ever pass through here. Vision analysis
+// (panel.js) uses `model`; the browser-task planner (agent-panel.js ->
+// browser-task-runner.js) uses the separate `plannerModel`, so a
+// text-only planner model can be configured without changing the
+// installed vision model.
+//
+// Backward compatibility: settings stored before plannerModel existed
+// have no plannerModel field. Sanitizing those derives plannerModel
+// from their stored vision `model` -- the very model the planner used
+// before this split -- so an upgraded install plans exactly as it did
+// until the user sets a planner model. The derived value is shown in
+// the planner input and materialized on the next save; from then on
+// the two fields are independent. A missing/invalid plannerModel
+// likewise falls back to the (valid) vision model, then DEFAULT_MODEL.
 //
 // Unlike task checkpoints (fail-closed because they guard resumable
 // actions), settings are fail-soft: load/save never throw. Any storage
@@ -14,7 +25,8 @@ import { DEFAULT_MODEL, assertModelName } from './vision-core.js';
 // startup and task runs proceed exactly as before this persistence
 // existed. Defaults preserve current behavior exactly: mode 'assist'
 // (the selected option in panel.html), model DEFAULT_MODEL (panel.js
-// initial state.model), and debugger clicks off unless stored === true.
+// initial state.model), plannerModel DEFAULT_MODEL (same default as
+// the vision model), and debugger clicks off unless stored === true.
 
 export const PANEL_SETTINGS_KEY = 'sightline.panelSettings.v1';
 export const PANEL_SETTINGS_MODES = Object.freeze(['observe', 'assist', 'autonomous']);
@@ -22,6 +34,7 @@ export const DEFAULT_PANEL_SETTINGS = Object.freeze({
   version: 1,
   mode: 'assist',
   model: DEFAULT_MODEL,
+  plannerModel: DEFAULT_MODEL,
   useDebuggerClicks: false,
 });
 
@@ -33,8 +46,8 @@ function enqueueSettingsOperation(operation) {
   return next;
 }
 
-function validModel(value) {
-  try { return assertModelName(value); } catch { return DEFAULT_MODEL; }
+function validModel(value, fallback = DEFAULT_MODEL) {
+  try { return assertModelName(value); } catch { return fallback; }
 }
 
 // Per-field sanitization: an invalid field falls back to its default
@@ -42,10 +55,14 @@ function validModel(value) {
 // or an unknown schema version yields all defaults.
 export function sanitizePanelSettings(value) {
   if (!value || typeof value !== 'object' || value.version !== 1) return { ...DEFAULT_PANEL_SETTINGS };
+  const model = validModel(value.model);
   return {
     version: 1,
     mode: PANEL_SETTINGS_MODES.includes(value.mode) ? value.mode : DEFAULT_PANEL_SETTINGS.mode,
-    model: validModel(value.model),
+    model,
+    // Missing (pre-plannerModel stored settings) or invalid plannerModel
+    // falls back to the vision model, preserving prior planner behavior.
+    plannerModel: validModel(value.plannerModel, model),
     useDebuggerClicks: value.useDebuggerClicks === true,
   };
 }
@@ -68,9 +85,10 @@ export async function loadPanelSettings(chromeApi = chrome) {
 }
 
 // Partial update: `patch` may carry any subset of mode/model/
-// useDebuggerClicks. The stored value is re-read and merged first, so
-// the two panel scripts (model in panel.js, mode/debugger in
-// agent-panel.js) cannot clobber each other's fields, and queued
+// plannerModel/useDebuggerClicks. The stored value is re-read and
+// merged first, so the two panel scripts (model in panel.js,
+// mode/debugger/planner in agent-panel.js) cannot clobber each
+// other's fields, and queued
 // saves serialize. Resolves to the sanitized stored settings, or null
 // when storage is unavailable or the write fails. Never rejects.
 export function savePanelSettings(patch = {}, chromeApi = chrome) {
@@ -84,6 +102,7 @@ export function savePanelSettings(patch = {}, chromeApi = chrome) {
       const next = sanitizePanelSettings({
         mode: current.mode,
         model: current.model,
+        plannerModel: current.plannerModel,
         useDebuggerClicks: current.useDebuggerClicks,
         ...overlay,
         version: 1,

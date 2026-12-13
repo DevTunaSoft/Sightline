@@ -18,8 +18,10 @@ const AGENT_PANEL_MANDATORY_IDS = [
 ];
 
 // Excluded from the agent-panel startup guard, but panel.html ships them
-// and the native-companion Refresh wiring depends on both.
-const AGENT_PANEL_OPTIONAL_IDS = ['native-status', 'refreshModels'];
+// and the native-companion Refresh wiring depends on both. The planner
+// model input is likewise optional in agent-panel.js (older cached
+// markup falls back to the vision model for planning).
+const AGENT_PANEL_OPTIONAL_IDS = ['native-status', 'refreshModels', 'plannerModelInput'];
 
 const PANEL_JS_MANDATORY_IDS = [
   'connection', 'sourceTag', 'monitorTag', 'tabBtn', 'shareBtn', 'fileBtn',
@@ -53,4 +55,12 @@ test('panel.html ships the optional nativeStatus/refreshModels ids exactly once'
 
 test('panel.html contains every panel.js mandatory id exactly once', () => {
   assertExactlyOneEach(PANEL_JS_MANDATORY_IDS, 'panel.js mandatory');
+});
+
+test('planner model input is labeled and sits in the model section', () => {
+  assert.match(panelHtml, /<label[^>]+for="plannerModelInput"[^>]*>\s*Planner model/);
+  assert.match(panelHtml, /<input[^>]+id="plannerModelInput"[^>]+type="text"/);
+  const visionIdx = panelHtml.indexOf('id="modelSelect"');
+  const plannerIdx = panelHtml.indexOf('id="plannerModelInput"');
+  assert.ok(visionIdx > -1 && plannerIdx > visionIdx, 'planner input must follow the vision model select');
 });

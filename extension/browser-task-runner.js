@@ -53,15 +53,20 @@ function performanceReport(timings) {
 }
 
 export async function runBrowserTask({
-  goal, model, mode = 'assist', chromeApi = chrome, fetchImpl = fetch,
+  goal, model, plannerModel, mode = 'assist', chromeApi = chrome, fetchImpl = fetch,
   signal, limits, onProgress = () => {}, confirmAction = null, resume = null, onCheckpoint = null,
   collector = null, useDebuggerClicks = false,
 }) {
+  // Planner calls use plannerModel when set and fall back to the vision
+  // `model` (the pre-plannerModel behavior) when omitted/blank. Vision
+  // fallback below always keeps using `model`.
+  const effectivePlannerModel = String(plannerModel || '').trim() || model;
   const diagnostics = new DiagnosticLedger();
   const timings = new TimingBook();
   diagnostics.record('task-start', 'Browser task started.', {
     mode,
     model: String(model || '').slice(0, 110),
+    plannerModel: String(effectivePlannerModel || '').slice(0, 110),
     goalChars: String(goal || '').length,
   });
   let latestSafeTimeline = sanitizeCheckpointTimeline(resume?.timeline || []);
@@ -124,7 +129,7 @@ export async function runBrowserTask({
   const plan = async ({ goal: taskGoal, snapshot, timeline }) => {
     let workingSnapshot = snapshot;
     for (;;) {
-      const decision = await timings.measure('plan', () => planNextAction({ model, goal: taskGoal, snapshot: workingSnapshot, timeline, mode }, fetchImpl, signal));
+      const decision = await timings.measure('plan', () => planNextAction({ model: effectivePlannerModel, goal: taskGoal, snapshot: workingSnapshot, timeline, mode }, fetchImpl, signal));
       diagnostics.record('plan', 'Planner produced next decision.', {
         done: decision?.done === true,
         needVision: decision?.needVision === true,
