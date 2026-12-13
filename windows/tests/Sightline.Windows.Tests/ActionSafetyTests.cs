@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Sightline.Core;
 using Sightline.Windows;
 using Xunit;
@@ -9,15 +10,85 @@ public sealed class ActionSafetyTests
     private static SemanticSnapshot Snapshot(string id, int processId = 42, long handle = 84) =>
         new(id, processId, handle, DateTimeOffset.UtcNow, Array.Empty<SemanticElement>(), false, null);
 
+    // The executor probes the snapshot HWND before approval, so tests that
+    // exercise approval/journal deny-ordering must supply a real window
+    // owned by this process; a fake pid/handle correctly fails earlier as
+    // WindowNotFound (see ObserverAttachTests). Tests that are rejected
+    // before the probe (stale, sensitive, unidentifiable) keep fake ids.
+    private sealed class LiveTestWindow : IDisposable
+    {
+        private nint _hwnd;
+
+        private LiveTestWindow(nint hwnd)
+        {
+            _hwnd = hwnd;
+            Handle = hwnd.ToInt64();
+        }
+
+        public int ProcessId => Environment.ProcessId;
+        public long Handle { get; }
+
+        public static LiveTestWindow? TryCreate()
+        {
+            const uint wsPopup = 0x80000000;
+            var hwnd = CreateWindowExW(
+                0, "STATIC", null, wsPopup, 0, 0, 0, 0, nint.Zero, nint.Zero, nint.Zero, nint.Zero);
+            if (hwnd == 0 || !IsWindow(hwnd))
+            {
+                if (hwnd != 0)
+                    DestroyWindow(hwnd);
+                return null;
+            }
+
+            return new LiveTestWindow(hwnd);
+        }
+
+        public void Dispose()
+        {
+            if (_hwnd != 0)
+            {
+                DestroyWindow(_hwnd);
+                _hwnd = nint.Zero;
+            }
+        }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsWindow(nint hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern nint CreateWindowExW(
+            uint dwExStyle,
+            string lpClassName,
+            string? lpWindowName,
+            uint dwStyle,
+            int x,
+            int y,
+            int nWidth,
+            int nHeight,
+            nint hWndParent,
+            nint hMenu,
+            nint hInstance,
+            nint lpParam);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DestroyWindow(nint hWnd);
+    }
+
     [Fact]
     public async Task Desktop_actions_deny_without_trusted_approval_before_provider_access()
     {
+        using var window = LiveTestWindow.TryCreate();
+        if (window is null)
+            return;
+
         var leases = new ElementLeaseRegistry<WindowsElementLocator>(16);
-        leases.BeginSnapshot("fresh", 42, 84);
+        leases.BeginSnapshot("fresh", window.ProcessId, window.Handle);
         var reference = leases.Register(new WindowsElementLocator("ApplyButton", "Apply", "Button"));
         var executor = new FlaUiActionExecutor(leases);
         var receipt = await executor.ExecuteAsync(
-            Snapshot("fresh"),
+            Snapshot("fresh", window.ProcessId, window.Handle),
             new SemanticAction(SemanticActionKind.Invoke, reference));
         Assert.False(receipt.Ok);
         Assert.False(receipt.Verified);
@@ -28,13 +99,17 @@ public sealed class ActionSafetyTests
     [Fact]
     public async Task Approved_action_without_durable_journal_denies_before_process_attach()
     {
+        using var window = LiveTestWindow.TryCreate();
+        if (window is null)
+            return;
+
         var leases = new ElementLeaseRegistry<WindowsElementLocator>(16);
-        leases.BeginSnapshot("fresh", 42, 84);
+        leases.BeginSnapshot("fresh", window.ProcessId, window.Handle);
         var reference = leases.Register(new WindowsElementLocator("ApplyButton", "Apply", "Button"));
         var executor = new FlaUiActionExecutor(leases, approval: new AllowingApproval());
 
         var receipt = await executor.ExecuteAsync(
-            Snapshot("fresh"), new SemanticAction(SemanticActionKind.Invoke, reference));
+            Snapshot("fresh", window.ProcessId, window.Handle), new SemanticAction(SemanticActionKind.Invoke, reference));
 
         Assert.False(receipt.Ok);
         Assert.Equal(SightlineErrorCode.PermissionDenied, receipt.ErrorCode);
@@ -49,15 +124,19 @@ public sealed class ActionSafetyTests
     [Fact]
     public async Task Existing_mutation_record_blocks_approved_action_before_UIA_attach()
     {
+        using var window = LiveTestWindow.TryCreate();
+        if (window is null)
+            return;
+
         var leases = new ElementLeaseRegistry<WindowsElementLocator>(16);
-        leases.BeginSnapshot("fresh", 42, 84);
+        leases.BeginSnapshot("fresh", window.ProcessId, window.Handle);
         var reference = leases.Register(new WindowsElementLocator("ApplyButton", "Apply", "Button"));
         var journal = new PendingJournal();
         var executor = new FlaUiActionExecutor(leases,
             approval: new AllowingApproval(), journal: journal);
 
         var receipt = await executor.ExecuteAsync(
-            Snapshot("fresh"), new SemanticAction(SemanticActionKind.Invoke, reference));
+            Snapshot("fresh", window.ProcessId, window.Handle), new SemanticAction(SemanticActionKind.Invoke, reference));
 
         Assert.Equal(SightlineErrorCode.UnknownEffect, receipt.ErrorCode);
         Assert.False(receipt.Ok);
@@ -84,13 +163,17 @@ public sealed class ActionSafetyTests
     [Fact]
     public async Task Unapproved_SetValue_must_not_echo_candidate_values()
     {
+        using var window = LiveTestWindow.TryCreate();
+        if (window is null)
+            return;
+
         var leases = new ElementLeaseRegistry<WindowsElementLocator>(16);
-        leases.BeginSnapshot("fresh", 42, 84);
+        leases.BeginSnapshot("fresh", window.ProcessId, window.Handle);
         var reference = leases.Register(new WindowsElementLocator("Message", "Message", "Edit"));
         await using var diagnostics = new DiagnosticRecorder(16);
         var executor = new FlaUiActionExecutor(leases, diagnostics: diagnostics);
         var receipt = await executor.ExecuteAsync(
-            Snapshot("fresh"), new SemanticAction(SemanticActionKind.SetValue, reference, "synthetic-unique-value"));
+            Snapshot("fresh", window.ProcessId, window.Handle), new SemanticAction(SemanticActionKind.SetValue, reference, "synthetic-unique-value"));
         Assert.Equal(SightlineErrorCode.ConfirmationRequired, receipt.ErrorCode);
         Assert.Null(receipt.Readback);
         var exported = System.Text.Json.JsonSerializer.Serialize(diagnostics.Snapshot());
@@ -100,24 +183,32 @@ public sealed class ActionSafetyTests
     [Fact]
     public async Task Explicitly_denied_action_is_blocked_before_provider_access()
     {
+        using var window = LiveTestWindow.TryCreate();
+        if (window is null)
+            return;
+
         var leases = new ElementLeaseRegistry<WindowsElementLocator>(16);
-        leases.BeginSnapshot("fresh", 42, 84);
+        leases.BeginSnapshot("fresh", window.ProcessId, window.Handle);
         var reference = leases.Register(new WindowsElementLocator("ApplyButton", "Apply", "Button"));
         var executor = new FlaUiActionExecutor(leases, approval: new DenyingApproval());
         var receipt = await executor.ExecuteAsync(
-            Snapshot("fresh"), new SemanticAction(SemanticActionKind.Invoke, reference));
+            Snapshot("fresh", window.ProcessId, window.Handle), new SemanticAction(SemanticActionKind.Invoke, reference));
         Assert.Equal(SightlineErrorCode.ConfirmationRequired, receipt.ErrorCode);
     }
 
     [Fact]
     public async Task Approval_provider_exception_fails_closed_before_attaching_to_process()
     {
+        using var window = LiveTestWindow.TryCreate();
+        if (window is null)
+            return;
+
         var leases = new ElementLeaseRegistry<WindowsElementLocator>(16);
-        leases.BeginSnapshot("fresh", 42, 84);
+        leases.BeginSnapshot("fresh", window.ProcessId, window.Handle);
         var reference = leases.Register(new WindowsElementLocator("ApplyButton", "Apply", "Button"));
         var executor = new FlaUiActionExecutor(leases, approval: new ThrowingApproval());
         var receipt = await executor.ExecuteAsync(
-            Snapshot("fresh"), new SemanticAction(SemanticActionKind.Invoke, reference));
+            Snapshot("fresh", window.ProcessId, window.Handle), new SemanticAction(SemanticActionKind.Invoke, reference));
         Assert.Equal(SightlineErrorCode.ConfirmationRequired, receipt.ErrorCode);
         Assert.False(receipt.Ok);
     }

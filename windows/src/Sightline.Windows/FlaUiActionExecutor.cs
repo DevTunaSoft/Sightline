@@ -77,16 +77,19 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
                 action, snapshot.ProcessId, started,
                 Fail(SightlineErrorCode.StateChanged, "Control lacks reliable identifying metadata."));
 
-        // Windowless fast-fail BEFORE consuming the one-shot approval: a live
-        // process with no main window can never be acted on, so burning the
-        // approval (and touching the journal) would be pure loss. The
-        // pre-check is a local process query; the circuit is untouched
-        // because no provider is contacted. Unavailable (dead/unresolvable
-        // pid) deliberately falls through to the existing approval/journal/
-        // circuit ordering below — the watchdog-bounded attach then fails
-        // fast into the generic UiaUnavailable receipt, and stale/fake
-        // snapshot deny-ordering is preserved.
-        if (FlaUiAttachGuard.CheckMainWindow(snapshot.ProcessId) == MainWindowPrecheck.NoMainWindow)
+        // HWND fast-fail BEFORE consuming the one-shot approval: the snapshot
+        // window must be a live window owned by the snapshot process, so a
+        // bogus/destroyed/replaced handle (or a handle owned by another
+        // process) can never be acted on and burning the approval (and
+        // touching the journal) would be pure loss. This is fail-closed
+        // WindowNotFound for every probe failure — invalid handle, not a
+        // window, unavailable owner, or owner mismatch — including for a
+        // live process whose requested window is not its main window
+        // (AFH-style hosts). The probe is a local Win32 query; the circuit
+        // is untouched because no provider is contacted.
+        var probe = Win32WindowTarget.Probe(snapshot.WindowHandle);
+        if (snapshot.WindowHandle <= 0 || !probe.IsWindow ||
+            probe.OwnerProcessId <= 0 || probe.OwnerProcessId != snapshot.ProcessId)
             return Recorded(action, snapshot.ProcessId, started,
                 Fail(SightlineErrorCode.WindowNotFound, "Target window is unavailable."));
 
@@ -130,25 +133,28 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
         var mutationStarted = 0;
         try
         {
-            // Attach watchdog (FlaUiAttachGuard): attach/GetMainWindow run on
-            // the guard's worker thread bounded by EffectiveAttachTimeout,
-            // and ALL remaining FlaUI/journal/mutation work stays on that
-            // thread so no FlaUI object crosses apartments. Pre-commit work
-            // (resolve/property reads) is additionally bounded by
-            // TransactionTimeout until the worker marks committed immediately
-            // before TryBegin and rechecks the abandoned flag; on an
-            // uncommitted timeout the guard throws before the journal is
-            // touched and the inner catch returns a pre-mutation receipt.
-            // Once committed, the guard awaits this worker to completion
-            // instead of abandoning it.
+            // Attach watchdog (FlaUiAttachGuard): FromHandle acquisition of
+            // the snapshot HWND runs on the guard's worker thread bounded by
+            // EffectiveAttachTimeout, and ALL remaining FlaUI/journal/
+            // mutation work stays on that thread so no FlaUI object crosses
+            // apartments. Pre-commit work (resolve/property reads) is
+            // additionally bounded by TransactionTimeout until the worker
+            // marks committed immediately before TryBegin and rechecks the
+            // abandoned flag; on an uncommitted timeout the guard throws
+            // before the journal is touched and the inner catch returns a
+            // pre-mutation receipt. Once committed, the guard awaits this
+            // worker to completion instead of abandoning it. No
+            // Application.Attach/GetMainWindow is used, so a non-main window
+            // of a multi-window owner is selected by HWND, never by first
+            // window for the pid.
             ActionReceipt? receipt;
             try
             {
-                receipt = await FlaUiAttachGuard.RunWithAttachWatchdogAsync<ActionReceipt>(
-                    snapshot.ProcessId,
+                receipt = await FlaUiAttachGuard.RunWithWindowWatchdogAsync<ActionReceipt>(
                     _runtimeOptions,
                     cancellationToken,
-                    (application, automation, window, isAbandoned, markCommitted) =>
+                    automation => automation.FromHandle(new IntPtr(snapshot.WindowHandle)),
+                    (automation, window, isAbandoned, markCommitted) =>
                     {
                         if (isAbandoned())
                             return null;
@@ -156,9 +162,30 @@ public sealed class FlaUiActionExecutor : IDesktopActionExecutor
                             return HealthyFailure(action, snapshot.ProcessId, started,
                                 SightlineErrorCode.WindowNotFound, "Target window is unavailable.");
 
-                        if (window.Properties.NativeWindowHandle.ValueOrDefault != snapshot.WindowHandle)
+                        // Fail closed on any identity mismatch. The UIA
+                        // inputs are read defensively: a provider refusing
+                        // either identity reports 0, which the validator
+                        // rejects. The Win32 inputs are the pre-watchdog
+                        // probe, so a window replaced/reused between the
+                        // probe and FromHandle mismatches the captured
+                        // owner instead of silently adopting the new one.
+                        long uiaWindowHandle = 0;
+                        var uiaOwnerPid = 0;
+                        try { uiaWindowHandle = window.Properties.NativeWindowHandle.ValueOrDefault; }
+                        catch { uiaWindowHandle = 0; }
+                        try { uiaOwnerPid = window.Properties.ProcessId.ValueOrDefault; }
+                        catch { uiaOwnerPid = 0; }
+
+                        var decision = WindowTargetValidator.Validate(
+                            requestedHandle: snapshot.WindowHandle,
+                            isWindow: probe.IsWindow,
+                            win32OwnerPid: probe.OwnerProcessId,
+                            uiaNativeHandle: uiaWindowHandle,
+                            uiaProcessId: uiaOwnerPid);
+                        if (!decision.Accepted)
                             return HealthyFailure(action, snapshot.ProcessId, started,
-                                SightlineErrorCode.StateChanged, "Target window identity changed.");
+                                decision.ErrorCode ?? SightlineErrorCode.StateChanged,
+                                decision.Detail ?? "Target window identity changed.");
 
                         if (isAbandoned())
                             return null;
